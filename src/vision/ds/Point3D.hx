@@ -2,6 +2,9 @@ package vision.ds;
 
 import vision.tools.MathTools;
 
+/**
+	A mutable point with three floating-point coordinates. Projective image maps also use this type to hold a homogeneous coordinate.
+**/
 @:structInit
 class Point3D {
     
@@ -35,13 +38,8 @@ class Point3D {
     }
 
     /**
-		Gets the distance between `this` and `point`.
-
-		If `this` and `point` are have the same `x`, `y` and `z` position, `0` is returned.
-
-		@param point The second point to calculate the distance to
-		@return A `Float` representing the distance. `0` if `this` and `point` are congruent.
-	**/
+        Returns the Euclidean distance to point using the squared differences along all three axes.
+    **/
     public function distanceTo(point:Point3D):Float {
         return MathTools.distanceBetweenPoints(this, point);
     }

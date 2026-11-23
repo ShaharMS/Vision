@@ -13,6 +13,9 @@ import vision.exceptions.HoughEdgeImageSizeMismatch;
 import vision.ds.specifics.ProbabilisticHoughLineOptions;
 import vision.Vision;
 
+/**
+	Segment extraction, gap handling, angle consistency and candidate merging.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 @:access(vision.algorithms.Hough)
@@ -105,6 +108,9 @@ class HoughProbabilisticTest extends utest.Test {
 		);
 	}
 
+	/**
+		Builds segment options with explicit acceptance and gap thresholds.
+	**/
 	function createOptions(candidateThreshold:Int, minLineLength:Float, maxLineGap:Float, voteThreshold:Int, rhoResolution:Float = 0.01):ProbabilisticHoughLineOptions {
 		var options = new ProbabilisticHoughLineOptions();
 		options.rhoResolution = rhoResolution;
@@ -115,6 +121,9 @@ class HoughProbabilisticTest extends utest.Test {
 		return options;
 	}
 
+	/**
+		Finds a detected line with matching endpoints in either order.
+	**/
 	function findSegment(lines:Array<Line2D>, start:Point2D, end:Point2D, tolerance:Float = 0.01):Line2D {
 		for (line in lines) {
 			if (matchesEndpoints(line.start, line.end, start, end, tolerance)) {
@@ -124,6 +133,9 @@ class HoughProbabilisticTest extends utest.Test {
 		return null;
 	}
 
+	/**
+		Checks the endpoints of a horizontal segment.
+	**/
 	function assertHorizontalLine(line:Line2D, startX:Float, endX:Float, y:Float):Void {
 		Assert.notNull(line);
 		if (line == null) return;
@@ -133,6 +145,9 @@ class HoughProbabilisticTest extends utest.Test {
 		ApproxAssertions.equalsFloat(y, line.end.y);
 	}
 
+	/**
+		Checks the endpoints of a vertical segment.
+	**/
 	function assertVerticalLine(line:Line2D, x:Float, startY:Float, endY:Float):Void {
 		Assert.notNull(line);
 		if (line == null) return;
@@ -142,11 +157,17 @@ class HoughProbabilisticTest extends utest.Test {
 		ApproxAssertions.equalsFloat(endY, line.end.y);
 	}
 
+	/**
+		Compares endpoints in either order.
+	**/
 	function matchesEndpoints(actualStart:Point2D, actualEnd:Point2D, expectedStart:Point2D, expectedEnd:Point2D, tolerance:Float):Bool {
 		return (matchesPoint(actualStart, expectedStart, tolerance) && matchesPoint(actualEnd, expectedEnd, tolerance))
 			|| (matchesPoint(actualStart, expectedEnd, tolerance) && matchesPoint(actualEnd, expectedStart, tolerance));
 	}
 
+	/**
+		Builds an internal segment with explicit Hough vote metadata.
+	**/
 	function createSegment(line:Line2D, candidateRho:Float, candidateTheta:Float, supportVotes:Float = 7, candidateVotes:Float = 7) {
 		return {
 			line: line,
@@ -157,6 +178,9 @@ class HoughProbabilisticTest extends utest.Test {
 		};
 	}
 
+	/**
+		Compares a point with the expected coordinate pair within tolerance.
+	**/
 	function matchesPoint(actual:Point2D, expected:Point2D, tolerance:Float):Bool {
 		return Math.abs(actual.x - expected.x) <= tolerance && Math.abs(actual.y - expected.y) <= tolerance;
 	}

@@ -4,6 +4,9 @@ import tests.support.ExceptionAssertions;
 import vision.ds.ImageFormat;
 import vision.exceptions.ImageSavingFailed;
 
+/**
+	Readable format labels in encoding errors.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ImageSavingFailedTest extends utest.Test {

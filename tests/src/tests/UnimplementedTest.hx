@@ -3,6 +3,9 @@ package tests;
 import tests.support.ExceptionAssertions;
 import vision.exceptions.Unimplemented;
 
+/**
+	Missing operation name in an unimplemented-feature error.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class UnimplementedTest extends utest.Test {

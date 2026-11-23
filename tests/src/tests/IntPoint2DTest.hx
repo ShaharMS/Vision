@@ -5,10 +5,16 @@ import utest.Assert;
 import vision.ds.IntPoint2D;
 import vision.ds.Point2D;
 
+/**
+	Integer coordinate fields, conversions, distances and bearings.
+**/
 @:access(vision.ds.IntPoint2D)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class IntPoint2DTest extends utest.Test {
+	/**
+		Creates the point fixture with fixed, distinct coordinates.
+	**/
 	function createPoint():IntPoint2D {
 		return new IntPoint2D(-3, 4);
 	}

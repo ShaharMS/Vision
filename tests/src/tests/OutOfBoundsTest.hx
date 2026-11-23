@@ -6,6 +6,9 @@ import vision.ds.Image;
 import vision.ds.Point2D;
 import vision.exceptions.OutOfBounds;
 
+/**
+	Attempted pixel position and raster size in bounds errors.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class OutOfBoundsTest extends utest.Test {

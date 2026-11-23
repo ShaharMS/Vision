@@ -10,7 +10,13 @@ import tests.support.ManualSuites;
 import js.Node;
 #end
 
+/**
+	Entry point for the test suite. Selects suites and cases from runtime filters and installs the configured reporter.
+**/
 class Main {
+	/**
+		Collects environment and command-line filters, registers matching test cases, then runs them.
+	**/
 	static function main() {
 		var runner = new Runner();
 
@@ -58,8 +64,15 @@ class Main {
 			if (trimmedCaseFilter.length > 0) casePattern = new EReg(trimmedCaseFilter, "");
 		}
 
+		/**
+			Selects suites for this run. The browser test build uses its fixed Screen and text subset.
+		**/
 		function includeTest(name:String):Bool {
+			#if vision_browser_tests
+			return name == "ScreenTest" || name == "TextDrawingTest" || name == "PortableTextTest";
+			#else
 			return suiteFilter.length == 0 || suiteFilter.indexOf(name) != -1;
+			#end
 		}
 
 		ManualSuites.addCases(runner, includeTest, casePattern);

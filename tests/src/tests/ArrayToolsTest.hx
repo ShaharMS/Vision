@@ -4,10 +4,16 @@ import tests.support.ApproxAssertions;
 import utest.Assert;
 import vision.tools.ArrayTools;
 
+/**
+	Array reshaping, extrema, averages, medians and element comparisons.
+**/
 @:access(vision.tools.ArrayTools)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ArrayToolsTest extends utest.Test {
+	/**
+		Compares two integer arrays element by element.
+	**/
 	function assertIntArray(expected:Array<Int>, actual:Array<Int>):Void {
 		Assert.equals(expected.length, actual.length);
 		for (index in 0...expected.length) {
@@ -15,6 +21,9 @@ class ArrayToolsTest extends utest.Test {
 		}
 	}
 
+	/**
+		Compares nested integer arrays row by row.
+	**/
 	function assertNestedIntArray(expected:Array<Array<Int>>, actual:Array<Array<Int>>):Void {
 		Assert.equals(expected.length, actual.length);
 		for (index in 0...expected.length) {

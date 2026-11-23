@@ -1,6 +1,9 @@
 package vision.ds;
 
+using vision.tools.ImageTools;
+
 import vision.formats.ImageIO;
+import vision.native.ImageBackend;
 import vision.ds.ByteArray;
 import vision.exceptions.Unimplemented;
 import vision.algorithms.BilinearInterpolation as Bilinear; // Avoid naming collisions with ImageResizeAlgorithm
@@ -8,59 +11,66 @@ import vision.algorithms.BicubicInterpolation as Bicubic; // Avoid naming collis
 import vision.algorithms.CatmullRomInterpolation as CatmullRom;
 import vision.algorithms.MitchellNetravaliInterpolation as MitchellNetravali;
 import vision.algorithms.LanczosInterpolation as Lanczos;
-import haxe.ds.List;
-import haxe.Int64;
 import vision.ds.Color;
 import vision.ds.Rectangle;
 import vision.ds.ImageView;
 import vision.ds.ImageResizeAlgorithm;
+import vision.ds.specifics.TextOptions;
 import vision.exceptions.OutOfBounds;
 import vision.tools.ImageTools;
 using vision.tools.MathTools;
 using vision.tools.ArrayTools;
 
 /**
-	Represents a 2D image, as a matrix of Colors.
+	Represents a 2D image as a matrix of colors. Pixel storage and platform operations are handled by its backend.
 **/
 @:transitive
-abstract Image(ByteArray) {
-	#if vision_higher_width_cap
+abstract Image(ImageBackend) {
 	/**
-		the first 4 bytes represent image width,  
-		the next 8 bytes are the `x` & `y` position of an image view,  
-		the next 8 bytes are the `width` & `height` of an image view,
-		the last byte represents view shape
-	**/
-	#else
-	/**
-		the first 2 bytes represent image width,  
-		the next 4 bytes are the `x` & `y` position of an image view,  
-		the next 4 bytes are the `width` & `height` of an image view,
-		the last byte represents view shape
-	**/
-	#end
-	static var OFFSET = #if vision_higher_width_cap 21 #else 11 #end;
-
-	static var WIDTH_BYTES = #if vision_higher_width_cap 4 #else 2 #end;
-	static var VIEW_XY_BYTES = #if vision_higher_width_cap 8 #else 4 #end;
-	static var VIEW_WH_BYTES = #if vision_higher_width_cap 8 #else 4 #end;
-	static var VIEW_SHAPE_BYTES = 1;
-	static var DATA_GAP = #if vision_higher_width_cap 4 #else 2 #end;
-
-	/**
-		Returns the underlying type of this abstract.
+		Returns mutable ARGB pixel bytes. Exposing them materializes and releases graphics backing.
 	**/
 	public var underlying(get, #if vision_allow_resize set #else never #end):ByteArray;
 
 	inline function get_underlying() {
-		return this;
+		return this.bytes();
 	}
 
 	#if vision_allow_resize
 	inline function set_underlying(bytes:ByteArray) {
-		return this = bytes;
+		this = ImageBackend.fromPixels(bytes, width, height);
+		return bytes;
 	}
 	#end
+
+	/** Whether this source image has available device storage owned by its native image backend. **/
+	public var isGpuBacked(get, never):Bool;
+
+	inline function get_isGpuBacked():Bool {
+		return this.isGpuBacked;
+	}
+
+	/**
+		Begins a batch of operations on this image. Calling `commit()` blocks
+		until the selected implementation finishes the batch. The current view is
+		snapshotted immediately: later edits to the live image view do not affect this
+		batch. Queue `setView()` or `removeView()` on the returned batch to change the
+		selection used by subsequent commands without changing this image's view.
+
+		Each queued selection is snapshotted at the time of the call. Coordinates
+		remain in image space. A new-image commit returns an image without a view;
+		an in-place commit preserves this image's live selection. See the concrete
+		acceleration class for each operation's execution and fallback behavior.
+
+		@return A new synchronous batch targeting this image.
+	**/
+	public inline function accelerate():ImageAcceleration return new ImageAcceleration(cast this);
+
+	/**
+		Returns the internal storage and selection adapter used by native implementations.
+	**/
+	@:allow(vision.native)
+	inline function backend():ImageBackend return this;
+
 
 	/**
 		The width of the image.
@@ -68,12 +78,13 @@ abstract Image(ByteArray) {
 	public var width(get, #if vision_allow_resize set #else never #end):Int;
 
 	inline function get_width() {
-		return #if vision_higher_width_cap this.getInt32(0) #else this.getUInt16(0) #end;
+		return this.width;
 	}
 
 	#if vision_allow_resize
 	inline function set_width(value:Int) {
 		resize(value, height);
+		return width;
 	}
 	#end
 
@@ -83,76 +94,38 @@ abstract Image(ByteArray) {
 	public var height(get, #if vision_allow_resize set #else never #end):Int;
 
 	inline function get_height()
-		return Math.ceil((this.length - OFFSET) / (width * 4));
+		return this.height;
 
 	#if vision_allow_resize
 	inline function set_height(value:Int) {
 		resize(width, value);
+		return height;
 	}
 	#end
 
 	/**
-	    The current image's `ImageView`. You can get/set this field to change the view, but changing it's values won't effect anything.
-
-		`ImageView`s disallow setting pixels on parts outside of the view. That's useful when you want to operate
-		on a certain part of the image, without modifying other portions/copying pixels around.
+		The active selection in image coordinates, or null for the whole image.
+		Shared views reflect geometry and mask edits immediately. Empty views select no pixels.
 	**/
-	public var view(get, set):ImageView;
+	public var view(get, set):Null<ImageView>;
 
-	inline function get_view():ImageView {
-		return getView();
-	}
-
-	inline function set_view(view:ImageView):ImageView {
-		setView(view);
-		return view;
-	}
+	inline function get_view():Null<ImageView> return this.getView();
+	inline function set_view(view:Null<ImageView>):Null<ImageView> { this.setView(view); return view; }
 
 	/**
-		Creates a new image of the given size. Once is created, the image cannot be resized.
+		Allocates a raster filled with the supplied color. The default fill is
+		transparent black. Width and height are in pixels, and zero-sized axes
+		produce an empty raster. Use resize() to change those dimensions later.
 
-		@param width The width of the image.
-		@param height The height of the image.
-		@param color The color to fill the image with. if unspecified, the image is transparent.
+		@param width Nonnegative width in pixels.
+		@param height Nonnegative height in pixels.
+		@param color Initial color for every pixel.
+		@throws VisionError When dimensions are negative or exceed pixel storage limits.
 	**/
 	public inline function new(width:Int, height:Int, color:Color = 0x00000000) {
-		this = new ByteArray(width * height * 4 + OFFSET);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (0, width);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES, 0);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES + DATA_GAP, 0);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES, 0);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES + DATA_GAP, 0);
-		this.set(WIDTH_BYTES + VIEW_XY_BYTES + VIEW_WH_BYTES, 0);
-		var i = OFFSET;
-		while (i < this.length) {
-			this[i] = color.alpha;
-			this[i + 1] = color.red;
-			this[i + 2] = color.green;
-			this[i + 3] = color.blue;
-			i += 4;
-		}
+		this = ImageBackend.allocate(width, height, color);
 	}
 
-	inline function getColorFromStartingBytePos(position:Int):Color {
-		position += OFFSET;
-		var value = this[position] << 24 | this[position + 1] << 16 | this[position + 2] << 8 | this[position + 3];
-		#if (python || php || lua)
-		var signedValue:haxe.Int32 = value;
-		signedValue = signedValue + 0;
-		value = signedValue;
-		#end
-		return new Color(value);
-	}
-
-	inline function setColorFromStartingBytePos(position:Int, c:Color) {
-		position += OFFSET;
-		this[position] = c.alpha;
-		this[position + 1] = c.red;
-		this[position + 2] = c.green;
-		this[position + 3] = c.blue;
-
-		return c;
-	}
 
 	//--------------------------------------------------------------------------
 	// Pixels
@@ -183,7 +156,7 @@ abstract Image(ByteArray) {
 			return getSafePixel(x, y);
 			#end
 		}
-		return getColorFromStartingBytePos((y * width + x) * 4);
+		return this.readColor(y * width + x);
 	}
 
 	/**
@@ -200,9 +173,12 @@ abstract Image(ByteArray) {
 		return getPixel(x.clamp(0, width - 1), y.clamp(0, height - 1));
 	}
 
+	/**
+		Reads a pixel without validating coordinates. The caller must provide an in-bounds column and row. Reads can access the full raster regardless of view.
+	**/
 	@:allow(vision)
 	inline function getUnsafePixel(x:Int, y:Int):Color {
-		return getColorFromStartingBytePos((y * width + x) * 4);
+		return this.readColor(y * width + x);
 	}
 
 	/**
@@ -210,7 +186,7 @@ abstract Image(ByteArray) {
 		These coordinates can also be of type `Float`, in which case
 		the value returned should be an interpolation of the surrounding, physical pixels.
 
-		**This Operation is safe - Out of bound coordinates won't throw an error, and will instead use the closest pixel.**
+	*This Operation is safe - Out of bound coordinates won't throw an error, and will instead use the closest pixel.**
 
 		### How Does This Work?
 
@@ -290,27 +266,37 @@ abstract Image(ByteArray) {
 		} else {
 			if (hasView()) {
 				if (hasPixelInView(x, y)) {
-					setColorFromStartingBytePos((y * width + x) * 4, color);
+					this.writeColor(y * width + x, color);
 				}
 			} else {
-				setColorFromStartingBytePos((y * width + x) * 4, color);
+				this.writeColor(y * width + x, color);
 			}
 		}	
 		
 	}
 
+	/**
+		Clamps the requested column and row to the nearest pixel of a nonempty image. Replaces that pixel if it is inside the active view.
+	**/
 	public inline function setSafePixel(x:Int, y:Int, color:Color) {
 		x = x.clamp(0, width - 1);
 		y = y.clamp(0, height - 1);
 		if (hasView()) {
 			if (hasPixelInView(x, y)) {
-				setColorFromStartingBytePos((y * width + x) * 4, color);
+				this.writeColor(y * width + x, color);
 			}
 		} else {
-			setColorFromStartingBytePos((y * width + x) * 4, color);
+			this.writeColor(y * width + x, color);
 		}
 	}
 
+	/**
+		Writes a color around a fractional position. Clamp a position outside the
+		raster first, then replace the surrounding pixels. For each neighbor, scale
+		RGB by the mean of its horizontal and vertical proximity weights and keep
+		the input alpha. Integer coordinates on an axis do not write its second
+		neighbor. The active view still gates each write.
+	**/
 	public inline function setFloatingPixel(x:Float, y:Float, color:Color) {
 		if (!hasPixel(Math.ceil(x), Math.ceil(y)) || !hasPixel(Math.floor(x), Math.floor(y))) {
 			setFloatingPixel(x.boundFloat(0, width - 1), y.boundFloat(0, height - 1), color);
@@ -328,9 +314,12 @@ abstract Image(ByteArray) {
 		if (!x.isInt() && !y.isInt()) setPixel(x.ceil() , y.ceil() , Color.fromRGBAFloat(((    xFraction) + (    yFraction)) / 2 * color.redFloat, ((    xFraction) + (    yFraction)) / 2 * color.greenFloat, ((    xFraction) + (    yFraction)) / 2 * color.blueFloat, color.alphaFloat));
 	}
 
+	/**
+		Replaces a pixel using an unchecked in-bounds coordinate. The backend still checks selection membership.
+	**/
 	@:allow(vision)
 	inline function setUnsafePixel(x:Int, y:Int, color:Color) {
-		setColorFromStartingBytePos((y * width + x) * 4, color);
+		this.writeColor(y * width + x, color);
 	}
 
 
@@ -377,6 +366,13 @@ abstract Image(ByteArray) {
 		}
 	}
 
+	/**
+		Blends around a fractional position. An integer position delegates to
+		paintPixel. Otherwise, each neighbor receives a coverage alpha equal to
+		the average proximity on the two axes. Its new channels blend the incoming
+		RGB and the existing pixel by this coverage. Use in-image positions whose
+		neighboring sample coordinates lie inside the raster.
+	**/
 	public inline function paintFloatingPixel(x:Float, y:Float, color:Color) {
 		if (x < 0 || x >= width || y < 0 || y >= height) {
 			paintFloatingPixel(x.boundFloat(0, width - 1), y.boundFloat(0, height - 1), color);
@@ -390,30 +386,36 @@ abstract Image(ByteArray) {
 			// (0, 1) strength: (1 - xFraction,     yFraction)
 			// (1, 0) strength: (	 xFraction, 1 - yFraction)
 			// (1, 1) strength: (	 xFraction,     yFraction)
-			final ix = x.floor(), iy = y.floor();
-			for (posX in [0, 1]) {
-				if (posX == 1 && x == ix) continue;
-				for (posY in [0, 1]) {
-					if (posY == 1 && y == iy) continue;
-					var oldColor = getPixel(ix + posX, iy + posY);
-					color.alphaFloat = ((if (posX == 0) 1 - xFraction else xFraction) + (if (posY == 0) 1 - yFraction else yFraction)) / 2;
+			final baseX = x.floor(), baseY = y.floor();
+			for (columnOffset in [0, 1]) {
+				if (columnOffset == 1 && x == baseX) continue;
+				for (rowOffset in [0, 1]) {
+					if (rowOffset == 1 && y == baseY) continue;
+					var oldColor = getPixel(baseX + columnOffset, baseY + rowOffset);
+					color.alphaFloat = ((if (columnOffset == 0) 1 - xFraction else xFraction) + (if (rowOffset == 0) 1 - yFraction else yFraction)) / 2;
 					var newColor = Color.fromRGBAFloat(
 						color.redFloat * color.alphaFloat + oldColor.redFloat * (1 - color.alphaFloat),
 						color.greenFloat * color.alphaFloat + oldColor.greenFloat * (1 - color.alphaFloat), 
 						color.blueFloat * color.alphaFloat + oldColor.blueFloat * (1 - color.alphaFloat), 
 						oldColor.alphaFloat + (1 - oldColor.alphaFloat) * color.alphaFloat
 					);
-					setPixel(ix + posX, iy + posY, newColor);
+					setPixel(baseX + columnOffset, baseY + rowOffset, newColor);
 				}
 			}
 			
 		}
 	}
 
+	/**
+		Clamps a coordinate to the nearest pixel of a nonempty image, then blends the color using paintPixel.
+	**/
 	public inline function paintSafePixel(x:Int, y:Int, color:Int) {
 		paintPixel(x.clamp(0, width - 1), y.clamp(0, height - 1), color);
 	}
 
+	/**
+		Blends with an existing pixel without validating the coordinate. The caller must provide an in-bounds coordinate; the active view still gates the resulting write.
+	**/
 	@:allow(vision)
 	inline function paintUnsafePixel(x:Int, y:Int, color:Color) {
 		var oldColor = getUnsafePixel(x, y);
@@ -495,7 +497,11 @@ abstract Image(ByteArray) {
 		setFloatingPixel(fromX, fromY, oldPixelResetColor);
 	}
 
-	public function moveUnsafePixel(fromX:Int, fromY:Int, toX:Int, toY:Int, oldPixelResetColor:Color) {
+	/**
+		Copies a pixel to the destination and resets the source in that order. The caller validates both coordinates, and the active view gates each write independently.
+	**/
+	@:allow(vision)
+	function moveUnsafePixel(fromX:Int, fromY:Int, toX:Int, toY:Int, oldPixelResetColor:Color) {
 		setUnsafePixel(toX, toY, getUnsafePixel(fromX, fromY));
 		setUnsafePixel(fromX, fromY, oldPixelResetColor);
 	}
@@ -511,9 +517,9 @@ abstract Image(ByteArray) {
 		@return The color of the pixel at the given coordinates.
 	**/
 	public inline function copyPixelFrom(image:Image, x:Int, y:Int):Color {
-		final c = image.getPixel(x, y);
-		setPixel(x, y, c);
-		return c;
+		final pixelColor = image.getPixel(x, y);
+		setPixel(x, y, pixelColor);
+		return pixelColor;
 	}
 
 	/**
@@ -538,8 +544,7 @@ abstract Image(ByteArray) {
 	**/
 	public inline function copyImageFrom(image:Image):Image {
 		var currentView = getView();
-		this = new ByteArray(image.underlying.length);
-		this.blit(0, image.underlying, 0, image.underlying.length);
+		this = image.backend().copy();
 		setView(currentView);
 		return cast this;
 	}
@@ -587,60 +592,56 @@ abstract Image(ByteArray) {
 
 
 	/**
-		Draws a line from (x1, y1) to (x2, y2) using the given color.
+		Rasterizes a line segment with an integer error accumulator. Each step
+		advances along the axis or axes needed to stay near the ideal straight line.
+		Out-of-bounds samples clamp to the nearest edge pixel. The active view
+		restricts writes. The walk is capped at 10,000 samples.
 	**/
 	public inline function drawLine(x1:Int, y1:Int, x2:Int, y2:Int, color:Color) {
-		var dx = Math.abs(x2 - x1);
-		var dy = Math.abs(y2 - y1);
-		var sx = (x1 < x2) ? 1 : -1;
-		var sy = (y1 < y2) ? 1 : -1;
-		var err = dx - dy;
+		var horizontalDistance = Math.abs(x2 - x1);
+		var verticalDistance = Math.abs(y2 - y1);
+		var horizontalStep = (x1 < x2) ? 1 : -1;
+		var verticalStep = (y1 < y2) ? 1 : -1;
+		var lineError = horizontalDistance - verticalDistance;
 		var safety = 0;
 		while (true && safety++ < 10000) {
 			setSafePixel(x1, y1, color);
 			if (x1 == x2 && y1 == y2)
 				break;
-			var e2 = 2 * err;
-			if (e2 > -dy) {
-				err -= dy;
-				x1 += sx;
+			var doubledError = 2 * lineError;
+			if (doubledError > -verticalDistance) {
+				lineError -= verticalDistance;
+				x1 += horizontalStep;
 			}
-			if (e2 < dx) {
-				err += dx;
-				y1 += sy;
+			if (doubledError < horizontalDistance) {
+				lineError += horizontalDistance;
+				y1 += verticalStep;
 			}
 		}
 	}
 
 	/**
-		Draws an intine line specified by a Ray2D object.
-
-		**Notice** - The (0, 0) point is **not** the same is `image.getPixel(0, 0)`,
-		but rather the bottom left corner of the image - `image.getPixel(0, image.height - 1)`.
-
-		This "vertical flip" is done to match the way the ray is draw on the cartesian plane.
-
-		@param line The line to draw.
-		@param color The color to draw the line with.
-
-		@see Ray2D
+		Finds the ray’s supporting line at the first and last image rows, or uses
+		the full row width when horizontal. Walks the resulting integer segment and
+		writes only in-bounds pixels inside the active view. Coordinates follow the
+		image origin at the top left.
 	**/
 	public inline function drawRay2D(line:Ray2D, color:Color) {
-		var p1:IntPoint2D;
-		var p2:IntPoint2D;
+		var startPoint:IntPoint2D;
+		var endPoint:IntPoint2D;
 		if (line.slope == 0) {
-			p1 = new IntPoint2D(0, Std.int(line.point.y));
-			p2 = new IntPoint2D(width - 1, Std.int(line.point.y));
+			startPoint = new IntPoint2D(0, Std.int(line.point.y));
+			endPoint = new IntPoint2D(width - 1, Std.int(line.point.y));
 		} else {
-			p1 = IntPoint2D.fromPoint2D(line.getPointAtY(0));
-			p2 = IntPoint2D.fromPoint2D(line.getPointAtY(height - 1));
+			startPoint = IntPoint2D.fromPoint2D(line.getPointAtY(0));
+			endPoint = IntPoint2D.fromPoint2D(line.getPointAtY(height - 1));
 		}
-		var x1 = p1.x, y1 = p1.y, x2 = p2.x, y2 = p2.y;
-		var dx = Math.abs(x2 - x1);
-		var dy = Math.abs(y2 - y1);
-		var sx = (x1 < x2) ? 1 : -1;
-		var sy = (y1 < y2) ? 1 : -1;
-		var err = dx - dy;
+		var x1 = startPoint.x, y1 = startPoint.y, x2 = endPoint.x, y2 = endPoint.y;
+		var horizontalDistance = Math.abs(x2 - x1);
+		var verticalDistance = Math.abs(y2 - y1);
+		var horizontalStep = (x1 < x2) ? 1 : -1;
+		var verticalStep = (y1 < y2) ? 1 : -1;
+		var lineError = horizontalDistance - verticalDistance;
 
 		var safetyNet = 0;
 		while (true && safetyNet++ <= 10000) {
@@ -649,53 +650,46 @@ abstract Image(ByteArray) {
 			}
 			if (x1 == x2 && y1 == y2)
 				break;
-			var e2 = 2 * err;
-			if (e2 > -dy) {
-				err -= dy;
-				x1 += sx;
+			var doubledError = 2 * lineError;
+			if (doubledError > -verticalDistance) {
+				lineError -= verticalDistance;
+				x1 += horizontalStep;
 			}
-			if (e2 < dx) {
-				err += dx;
-				y1 += sy;
+			if (doubledError < horizontalDistance) {
+				lineError += horizontalDistance;
+				y1 += verticalStep;
 			}
 		}
 	}
 
 	/**
-		Draws a `Line2D` object using the given color.
-
-		If the line segment is not completely within the image, 
-		it doesn't throw an error, but just draws the part of the 
-		line segment that is within the image.
-
-		@param line The line segment to draw.
-		@param color The color to draw the line segment with.
-
-		@see Line2D
+		Truncates endpoint coordinates to pixels and walks the finite segment
+		with an integer error accumulator. Checks bounds and the active view before
+		writing each sample.
 	**/
 	public inline function drawLine2D(line:Line2D, color:Color) {
-		var p1 = IntPoint2D.fromPoint2D(line.start);
-		var p2 = IntPoint2D.fromPoint2D(line.end);
-		var x1 = p1.x, y1 = p1.y, x2 = p2.x, y2 = p2.y;
-		var dx = Math.abs(x2 - x1);
-		var dy = Math.abs(y2 - y1);
-		var sx = (x1 < x2) ? 1 : -1;
-		var sy = (y1 < y2) ? 1 : -1;
-		var err = dx - dy;
+		var startPoint = IntPoint2D.fromPoint2D(line.start);
+		var endPoint = IntPoint2D.fromPoint2D(line.end);
+		var x1 = startPoint.x, y1 = startPoint.y, x2 = endPoint.x, y2 = endPoint.y;
+		var horizontalDistance = Math.abs(x2 - x1);
+		var verticalDistance = Math.abs(y2 - y1);
+		var horizontalStep = (x1 < x2) ? 1 : -1;
+		var verticalStep = (y1 < y2) ? 1 : -1;
+		var lineError = horizontalDistance - verticalDistance;
 		while (true) {
 			if (hasPixel(x1, y1)) {
 				setPixel(x1, y1, color);
 			}
 			if (x1 == x2 && y1 == y2)
 				break;
-			var e2 = 2 * err;
-			if (e2 > -dy) {
-				err -= dy;
-				x1 += sx;
+			var doubledError = 2 * lineError;
+			if (doubledError > -verticalDistance) {
+				lineError -= verticalDistance;
+				x1 += horizontalStep;
 			}
-			if (e2 < dx) {
-				err += dx;
-				y1 += sy;
+			if (doubledError < horizontalDistance) {
+				lineError += horizontalDistance;
+				y1 += verticalStep;
 			}
 		}
 	}
@@ -707,11 +701,15 @@ abstract Image(ByteArray) {
 		@param color The color to fill that rectangular portion with.
 	**/
 	public inline function fillRect(x:Int, y:Int, width:Int, height:Int, color:Color) {
-		for (X in x...x + width) {
-			for (Y in y...y + height) {
-				setPixel(X, Y, color);
-			}
-		}
+		final region = this.viewRegion();
+		final bounds = region.bounds;
+		final left = Std.int(Math.max(bounds.x, x));
+		final top = Std.int(Math.max(bounds.y, y));
+		final right = Std.int(Math.min(bounds.x + bounds.width, x * 1.0 + width));
+		final bottom = Std.int(Math.min(bounds.y + bounds.height, y * 1.0 + height));
+		for (column in left...right)
+			for (row in top...bottom)
+				if (region.contains(column, row)) this.writeColor(row * this.width + column, color);
 	}
 
 	/**
@@ -730,105 +728,99 @@ abstract Image(ByteArray) {
 	}
 
 	/**
-		Draws a curved line specified by a line and one control point.
-
-		This method draws a quadratic Bezier curve.
-
-		@param line The line to draw.
-		@param control The control point of the curve.
-		@param color The color to draw the line with.
-		@param accuracy The number of iterations to use when drawing the curve. the higher the number, the more iterations are used, and the more accurate the curve is. for example, accuracy of 100 will draw the curve with 100 iterations, and will draw 100 points on the curve. **default is 1000**
-
-		@see Line2D
+		Draws a quadratic Bézier from the segment start to its end. At fraction t,
+		the endpoint and control weights are (1 - t)², 2t(1 - t), and t². The control
+		point pulls the curve toward itself. The curve is sampled at increments of
+		1 / accuracy, using a positive accuracy, with explicit endpoint writes.
 	**/
 	public inline function drawQuadraticBezier(line:Line2D, control:IntPoint2D, color:Color, accuracy:Float = 1000) {
-		function bezier(t:Float, p0:IntPoint2D, p1:IntPoint2D, p2:IntPoint2D):IntPoint2D {
-			var t2 = t * t;
-			var t3 = t2 * t;
-			return new Point2D(p0.x * (1 - t) * (1 - t)
-				+ p1.x * 2 * t * (1 - t)
-				+ p2.x * t * t,
-				p0.y * (1 - t) * (1 - t)
-				+ p1.y * 2 * t * (1 - t)
-				+ p2.y * t * t);
+		/** Evaluates the quadratic blend of the endpoints and control point at a fraction from zero to one. **/
+		function bezier(fraction:Float, startPoint:IntPoint2D, controlPoint:IntPoint2D, endPoint:IntPoint2D):IntPoint2D {
+			var fractionSquared = fraction * fraction;
+			var fractionCubed = fractionSquared * fraction;
+			return new Point2D(startPoint.x * (1 - fraction) * (1 - fraction)
+				+ controlPoint.x * 2 * fraction * (1 - fraction)
+				+ endPoint.x * fraction * fraction,
+				startPoint.y * (1 - fraction) * (1 - fraction)
+				+ controlPoint.y * 2 * fraction * (1 - fraction)
+				+ endPoint.y * fraction * fraction);
 		}
 
-		var p0 = IntPoint2D.fromPoint2D(line.start);
-		var p1 = IntPoint2D.fromPoint2D(control);
-		var p2 = IntPoint2D.fromPoint2D(line.end);
-		var i = 0.;
+		var startPoint = IntPoint2D.fromPoint2D(line.start);
+		var controlPoint = IntPoint2D.fromPoint2D(control);
+		var endPoint = IntPoint2D.fromPoint2D(line.end);
+		var fractionAlongCurve = 0.;
 		var step = 1 / accuracy;
-		while (i <= 1) {
-			var p = bezier(i, p0, p1, p2);
-			if (hasPixel(p.x, p.y)) {
-				setPixel(p.x, p.y, color);
+		while (fractionAlongCurve <= 1) {
+			var samplePoint = bezier(fractionAlongCurve, startPoint, controlPoint, endPoint);
+			if (hasPixel(samplePoint.x, samplePoint.y)) {
+				setPixel(samplePoint.x, samplePoint.y, color);
 			}
-			i += step;
+			fractionAlongCurve += step;
 		}
-		if (hasPixel(p0.x, p0.y)) setPixel(p0.x, p0.y, color);
-		if (hasPixel(p2.x, p2.y)) setPixel(p2.x, p2.y, color);
+		if (hasPixel(startPoint.x, startPoint.y)) setPixel(startPoint.x, startPoint.y, color);
+		if (hasPixel(endPoint.x, endPoint.y)) setPixel(endPoint.x, endPoint.y, color);
 	}
 
 	/**
-		Draws a curved line specified by a line and two control points.
-
-		This method draws a cubic Bezier curve.
-
-		@param line The line to draw.
-		@param control1 The first control point of the curve.
-		@param control2 The second control point of the curve.
-		@param color The color to draw the curve with.
-		@param accuracy The number of iterations to use when drawing the curve. The higher the number, the more iterations are used, and the more accurate the curve is. For example: accuracy of 100 will draw the curve with 100 iterations, and will draw 100 points on the curve. **default is 1000**
-
-		@see Line2D
+		Draws a cubic Bézier from the segment start to its end. The first control
+		point shapes the departure from the start and the second shapes the approach
+		to the end. Evaluates the two coordinate polynomials at increments of
+		1 / accuracy and truncates samples to integer pixels. Supply positive accuracy.
 	**/
 	public inline function drawCubicBezier(line:Line2D, control1:IntPoint2D, control2:IntPoint2D, color:Color, ?accuracy:Float = 1000) {
-		inline function bezier(t:Float, p0:IntPoint2D, p1:IntPoint2D, p2:IntPoint2D, p3:IntPoint2D):IntPoint2D {
-			var cX = 3 * (p1.x - p0.x),
-				bX = 3 * (p2.x - p1.x) - cX,
-				aX = p3.x - p0.x - cX - bX;
+		/** Evaluates the cubic polynomial formed by the endpoints and both control points, then truncates the coordinates to pixels. **/
+		inline function bezier(fraction:Float, startPoint:IntPoint2D, firstControlPoint:IntPoint2D, secondControlPoint:IntPoint2D, endPoint:IntPoint2D):IntPoint2D {
+			var linearX = 3 * (firstControlPoint.x - startPoint.x),
+				quadraticX = 3 * (secondControlPoint.x - firstControlPoint.x) - linearX,
+				cubicX = endPoint.x - startPoint.x - linearX - quadraticX;
 
-			var cY = 3 * (p1.y - p0.y),
-				bY = 3 * (p2.y - p1.y) - cY,
-				aY = p3.y - p0.y - cY - bY;
+			var linearY = 3 * (firstControlPoint.y - startPoint.y),
+				quadraticY = 3 * (secondControlPoint.y - firstControlPoint.y) - linearY,
+				cubicY = endPoint.y - startPoint.y - linearY - quadraticY;
 
-			var x = (aX * Math.pow(t, 3)) + (bX * Math.pow(t, 2)) + (cX * t) + p0.x;
-			var y = (aY * Math.pow(t, 3)) + (bY * Math.pow(t, 2)) + (cY * t) + p0.y;
+			var x = (cubicX * Math.pow(fraction, 3)) + (quadraticX * Math.pow(fraction, 2)) + (linearX * fraction) + startPoint.x;
+			var y = (cubicY * Math.pow(fraction, 3)) + (quadraticY * Math.pow(fraction, 2)) + (linearY * fraction) + startPoint.y;
 
-			return {x: x, y: y};
+			return new IntPoint2D(Std.int(x), Std.int(y));
 		}
 
-		var p0 = IntPoint2D.fromPoint2D(line.start);
-		var p3 = IntPoint2D.fromPoint2D(line.end);
-		var p1 = IntPoint2D.fromPoint2D(control1);
-		var p2 = IntPoint2D.fromPoint2D(control2);
-		var i = 0.;
+		var startPoint = IntPoint2D.fromPoint2D(line.start);
+		var endPoint = IntPoint2D.fromPoint2D(line.end);
+		var firstControlPoint = IntPoint2D.fromPoint2D(control1);
+		var secondControlPoint = IntPoint2D.fromPoint2D(control2);
+		var fractionAlongCurve = 0.;
 		var step = 1 / accuracy;
-		while (i <= 1) {
-			var p = inline bezier(i, p0, p1, p2, p3);
-			if (hasPixel(p.x, p.y)) {
-				setPixel(p.x, p.y, color);
+		while (fractionAlongCurve <= 1) {
+			var samplePoint = inline bezier(fractionAlongCurve, startPoint, firstControlPoint, secondControlPoint, endPoint);
+			if (hasPixel(samplePoint.x, samplePoint.y)) {
+				setPixel(samplePoint.x, samplePoint.y, color);
 			}
-			i += step;
+			fractionAlongCurve += step;
 		}
-		if (hasPixel(p0.x, p0.y)) setPixel(p0.x, p0.y, color);
-		if (hasPixel(p3.x, p3.y)) setPixel(p3.x, p3.y, color);
+		if (hasPixel(startPoint.x, startPoint.y)) setPixel(startPoint.x, startPoint.y, color);
+		if (hasPixel(endPoint.x, endPoint.y)) setPixel(endPoint.x, endPoint.y, color);
 	}
 
-	// https://github.com/Laerdal/opentype.hx/issues/2
-	// /**
-	// 	Draws a string at position `(x, y)` with font-size `size`.
+	/**
+		Draws text into this image, clipped to its bounds and active view.
 
-	// 	Text drawing starts from the top-left corner of the text.
+		Pass a font from `Font.fromBytes()` in `options.font` to draw on any
+		target. Load the desired weight and style as a separate face. On browser
+		pages, omitting the font uses the browser's text engine.
 
-	// 	@param x The x coordinate of the top-left corner of the text
-	// 	@param y The y coordinate of the top-left corner of the text
-	// 	@param text The text to draw
-	// 	@param size The font-size to use
-	// **/
-	// public function drawText(x:Int, y:Int, text:String, size:Int) {
-	// 	if (TextDrawer.reportDependencies()) TextDrawer.drawTextOnImage(cast this, x, y, size, text, Resource.getBytes("NotoSans-Regular.ttf"))
-	// }
+		![Portable rendering of Latin ligatures, Arabic and Hebrew, and a bold italic face](https://spacebubble.io/vision/docs/portable-drawText.png)
+
+		@param x The left edge of each line, or the right edge for right-to-left text
+		@param y The top of the first line
+		@param text The text to draw, with optional line breaks
+		@param options Optional font, direction, color, and line spacing
+		@throws TextDrawingError If the options are invalid or a portable font is required
+	**/
+	public function drawText(x:Int, y:Int, text:String, ?options:TextOptions):Void {
+		if (text.length == 0 || width == 0 || height == 0) return;
+		ImageBackend.drawText(cast this, x, y, text, options == null ? {} : options);
+	}
 
 	/**
 	 	Fills a circle with the given color:
@@ -846,10 +838,10 @@ abstract Image(ByteArray) {
 		var points:Array<IntPoint2D> = [];
 		var x = -r, y = 0, err = 2 - 2 * r;
 		do {
-			points.push({x: X + x, y: Y - y});
-			points.push({x: X - x, y: Y + y});
-			points.push({x: X - y, y: Y - x});
-			points.push({x: X + y, y: Y + x});
+			points.push(new IntPoint2D(X + x, Y - y));
+			points.push(new IntPoint2D(X - x, Y + y));
+			points.push(new IntPoint2D(X - y, Y - x));
+			points.push(new IntPoint2D(X + y, Y + x));
 			r = err;
 			if (r <= y) {
 				err += ++y * 2 + 1;
@@ -902,6 +894,15 @@ abstract Image(ByteArray) {
 		} while (x < 0);
 	}
 
+	/**
+		Fills an ellipse with the given color without anti-aliasing.
+
+		@param centerX The x coordinate of the center of the ellipse.
+		@param centerY The y coordinate of the center of the ellipse.
+		@param radiusX The horizontal radius of the ellipse.
+		@param radiusY The vertical radius of the ellipse.
+		@param color The color to fill the ellipse with.
+	**/
 	public inline function fillEllipse(centerX:Int, centerY:Int, radiusX:Int, radiusY:Int, color:Color) {
 		var perimeter = Math.PI * (3 * (radiusX + radiusY) - Math.sqrt((3 * radiusX + radiusY) * (radiusX + 3 * radiusY)));
 		var step = Math.PI * 2 / perimeter;
@@ -954,117 +955,59 @@ abstract Image(ByteArray) {
 	}
 
 	/**
-		Recursively fills a section of the image. the section filled has to match
-		`position`'s color.
+		Fills the four-connected region matching the color at `position`.
+		Writes are clipped to the active image view.
 
-		when the fill encounters a color that is not `position`'s color, it
-		will stop filling in that direction.
-
-		**Warning** - this function is recursive. This function is not slow, but can trigger
-		a stack overflow if used on large images. This is only here so an implementation will be available.
-
-		@param position The position to start filling at. You can use a Point2D or IntPoint2D.
+		@param position The position to start filling at.
 		@param color The color to fill with.
 	**/
-	public function fillColorRecursive(position:IntPoint2D, color:Color) {
-		var originalColor = getPixel(position.x, position.y);
-
-		function expandFill(x:Int, y:Int) {
-			if (x < 0 || x >= height || y < 0 || y >= width) {
-				return;
-			}
-			if (getPixel(x, y) == color)
-				return;
-			if (getPixel(x, y) == originalColor) {
-				setPixel(x, y, color);
-				expandFill(x + 1, y);
-				expandFill(x - 1, y);
-				expandFill(x, y + 1);
-				expandFill(x, y - 1);
-			}
-		}
-		expandFill(position.x, position.y);
+	public function fillColor(position:IntPoint2D, color:Color):Void {
+		#if vision_quiet
+		if (!hasPixel(position.x, position.y)) return;
+		#end
+		final original = getPixel(position.x, position.y);
+		if (original != color) floodFill(position, color, pixel -> pixel == original);
 	}
 
 	/**
-		Fills a section of the image. the section filled has to match
-		`position`'s color.
+		Fills the four-connected region starting at `position` and stops at
+		pixels of `borderColor` and the image edges. Writes are clipped to the active image view.
 
-		This uses the BFS `Breadth First Search` algorithm
-
-		@param position The position to start filling at. You can use a Point2D or IntPoint2D.
+		@param position The position to start filling at.
 		@param color The color to fill with.
+		@param borderColor The color that bounds the fill.
 	**/
-	public function fillColor(position:IntPoint2D, color:Color) {
-		var queue = new List<IntPoint2D>();
-		queue.push({x: position.x, y: position.y});
-		var explored:Array<Int64> = [];
-		var originalColor = getPixel(position.x, position.y);
-		var pc = 0;
-		inline function fill(point:IntPoint2D) {
-			if (pc >= 100000) {
-				trace("fillColor: too much iterations");
-				queue.clear();
-				return;
-			}
-			if (hasPixel(point.x, point.y) && getPixel(point.x, point.y) == originalColor && !explored.contains(Int64.make(point.x, point.y))) {
-				pc++;
-				queue.push({x: point.x, y: point.y});
-				setPixel(point.x, point.y, color);
-			}
-		}
-		while (queue.length > 0) {
-			var v = queue.pop();
-			if (hasPixel(v.x, v.y) && getPixel(v.x, v.y) == originalColor) {
-				setPixel(v.x, v.y, color);
-			}
-			explored.push(Int64.make(v.x, v.y));
-			fill({x: v.x + 1, y: v.y});
-			fill({x: v.x, y: v.y + 1});
-			fill({x: v.x - 1, y: v.y});
-			fill({x: v.x, y: v.y - 1});
-		}
+	public function fillUntilColor(position:IntPoint2D, color:Color, borderColor:Color):Void {
+		if (hasPixel(position.x, position.y)) floodFill(position, color, pixel -> pixel != borderColor);
 	}
 
 	/**
-		Fills a section of the image. the section filled has to be bordered by pixels of color `borderColor`.
-
-		This uses the BFS `Breadth First Search` algorithm
-
-		@param position The position to start filling at. You can use a Point2D or IntPoint2D.
-		@param color The color to fill with.
-		@param borderColor The color upon which to stop filling.
+		Traverses the four-connected component reachable from the starting pixel
+		while shouldFill accepts the source colors. A visited byte per pixel avoids
+		revisiting entries, and a stack holds pending neighbors. Membership in the
+		current view restricts writes; traversal may pass through matching pixels
+		outside the view.
 	**/
-	public function fillUntilColor(position:IntPoint2D, color:Color, borderColor:Color) {
-		var queue = new List<IntPoint2D>();
-		queue.push({x: position.x, y: position.y});
-		var explored:Array<Int64> = [];
-		var pc = 0;
-		inline function fill(point:IntPoint2D) {
-			if (pc >= 100000) {
-				trace("fillColor: too much iterations");
-				queue.clear();
-				return;
-			}
-			if (!hasPixel(point.x, point.y))
-				return;
-			if (explored.contains(Int64.make(point.x, point.y)))
-				return;
-			if (getPixel(point.x, point.y) == color)
-				return;
-			if (getPixel(point.x, point.y) != borderColor) {
-				pc++;
-				queue.push({x: point.x, y: point.y});
-				setPixel(point.x, point.y, color);
-			}
-		}
-		while (queue.length > 0) {
-			var v = queue.pop();
-			explored.push(Int64.make(v.x, v.y));
-			fill({x: v.x + 1, y: v.y});
-			fill({x: v.x, y: v.y + 1});
-			fill({x: v.x - 1, y: v.y});
-			fill({x: v.x, y: v.y - 1});
+	function floodFill(position:IntPoint2D, color:Color, shouldFill:Color->Bool):Void {
+		final imageWidth = width;
+		final pixelCount = imageWidth * height;
+		final visited = new ByteArray(pixelCount);
+		final pending = [position.y * imageWidth + position.x];
+
+		while (pending.length > 0) {
+			final index:Int = pending.pop();
+			if (visited[index] != 0) continue;
+			visited[index] = 1;
+
+			final x = index % imageWidth;
+			final y = Std.int(index / imageWidth);
+			if (!shouldFill(getUnsafePixel(x, y))) continue;
+			setPixel(x, y, color);
+
+			if (x > 0) pending.push(index - 1);
+			if (x + 1 < imageWidth) pending.push(index + 1);
+			if (index >= imageWidth) pending.push(index - imageWidth);
+			if (index + imageWidth < pixelCount) pending.push(index + imageWidth);
 		}
 	}
 
@@ -1079,38 +1022,43 @@ abstract Image(ByteArray) {
 		if (this == null) {
 			trace("Warning: Cloning a null image");
 		}
-		return cast this.sub(0, this.length);
+		return cast this.copy();
 	}
 
 	//--------------------------------------------------------------------------
 	// General Manipulation
 	//--------------------------------------------------------------------------
 
+	/**
+		Reflects horizontally about the middle of the full raster. Reads from a copy of the original pixels and writes only inside the active view. Returns this image.
+	**/
 	public inline function mirror():Image {
-		var inter = clone();
-		forEachPixelInView((x, y, color) -> {
-			setUnsafePixel(x, y, inter.getUnsafePixel(inter.width - x - 1, y));
-		});
-		return cast this;
-	}
-
-	public inline function flip():Image {
-		var inter = clone();
-		forEachPixelInView((x, y, color) -> {
-			setUnsafePixel(x, y, inter.getUnsafePixel(x, inter.height - y - 1));
+		var original = clone();
+		(cast this : Image).forEachPixelInView((x, y, color) -> {
+			setUnsafePixel(x, y, original.getUnsafePixel(original.width - x - 1, y));
 		});
 		return cast this;
 	}
 
 	/**
-	 * Stamps the given image onto this image, with the stamped image's top left corner being at (`X`, `Y`).
-	 * 
-	 * 
-	 * @param X The X coordinate of the top left corner of the stamped image.
-	 * @param Y The Y coordinate of the top left corner of the stamped image
-	 * @param image The image to stamp. Alpha values are respected.
-	 * @return this image after stamping the given image onto it.
-	 */
+		Reflects vertically about the middle of the full raster. Reads from a copy of the original pixels and writes only inside the active view. Returns this image.
+	**/
+	public inline function flip():Image {
+		var original = clone();
+		(cast this : Image).forEachPixelInView((x, y, color) -> {
+			setUnsafePixel(x, y, original.getUnsafePixel(x, original.height - y - 1));
+		});
+		return cast this;
+	}
+
+	/**
+		Stamps the given image onto this image at (`X`, `Y`).
+
+		@param X The x coordinate of the top-left corner of the stamped image.
+		@param Y The y coordinate of the top-left corner of the stamped image.
+		@param image The image to stamp. Alpha values are respected.
+		@return This image after stamping.
+	**/
 	public inline function stamp(X:Int, Y:Int, image:Image):Image {
 		for (x in X...X + image.width) {
 			for (y in Y...Y + image.height) {
@@ -1139,6 +1087,8 @@ abstract Image(ByteArray) {
 		} 
 		if (algorithm == null)
 			algorithm = ImageTools.defaultResizeAlgorithm;
+		final selection = getView();
+		final oldWidth = width, oldHeight = height;
 		switch algorithm {
 			case BilinearInterpolation:
 				this = cast Bilinear.interpolate(cast this, newWidth, newHeight);
@@ -1159,10 +1109,11 @@ abstract Image(ByteArray) {
 						var color = getPixel(MathTools.floor(x * xMultiplier), MathTools.floor(y * yMultiplier));
 						image.setPixel(x, y, color);
 					});
-					this = image.underlying;
+					this = cast image;
 				}
 		}
 
+		setView(selection == null ? null : selection.scale(oldWidth == 0 ? 0 : width / oldWidth, oldHeight == 0 ? 0 : height / oldHeight));
 		return cast this;
 	}
 
@@ -1211,123 +1162,8 @@ abstract Image(ByteArray) {
             }
         }
 
-		this = rotatedImage.underlying;
+		this = cast rotatedImage;
 		return cast this;
-	}
-
-
-	//--------------------------------------------------------------------------
-	// Convenience
-	//--------------------------------------------------------------------------
-
-	/**
-		Gets the image as a string.
-
-		@param special When using the `Console.hx` haxelib, images can be printed to the console
-		with color. Set this to false if you don't want this to happen. Set to `true` by default.
-	**/
-	public function toString(special:Bool = true):String {
-		if (!special) {
-			return Std.string(this);
-		}
-		var s = "\n";
-		var prevY = 0;
-		forEachPixel((x, y, color) -> {
-			if (prevY != y) {
-				prevY = y;
-				s += "\n";
-			}
-			s += color.toString();
-		});
-		return s;
-	}
-
-	/**
-	    Iterates over each pixel inside this image, from left to right, top to bottom.
-	    @param callback A function to dispatch on each pixel: Arguments contain the X & Y of the pixel, and its color.
-	**/
-	public inline function forEachPixel(callback:(x:Int, y:Int, color:Color) -> Void) {
-		for (x in 0...width) {
-			for (y in 0...height) {
-				callback(x, y, getUnsafePixel(x, y));
-			}
-		}
-	}
-
-	/**
-	    Iterates over each pixel inside this image, from left to right, top to bottom.
-
-		This function differs from `forEachPixel` by not dispatching `callback()` 
-		on pixels outside of the currently set `ImageView`.
-
-		If an `ImageView` isn't set, this function will call `forEachPixel` instead to increase performance. 
-
-		@param callback A function to dispatch on each pixel: Arguments contain the X & Y of the pixel, and its color. Won't dispatch for pixels outside of the currently set view.
-	**/
-	public inline function forEachPixelInView(callback:(x:Int, y:Int, color:Color) -> Void) {
-		if (!hasView()) {
-			forEachPixel(callback);
-			return;
-		}
-		for (x in 0...width) {
-			for (y in 0...height) {
-				if (hasPixelInView(x, y)) {
-					callback(x, y, getUnsafePixel(x, y));
-				}
-			}
-		}
-	}
-
-	/**
-	    Returns an iterator over this image's pixels.
-	**/
-	public inline function iterator():Iterator<Pixel> {
-		return new PixelIterator(cast this);
-	}
-
-	/**
-	    Returns a `Point2D` representing the center of the image
-	**/
-	public inline function center():Point2D {
-		return new Point2D(width / 2, height / 2);
-	}
-
-	/**
-		Converts a `Point2D` from pixel coordinates (for example, `(121, 435)`) to relative coordinates, for this image (for example, `(0.5, 0.5)`).
-		@param point A `Point2D` in pixel coordinates
-		@return A `Point2D` in relative coordinates, such that: `R = (Px / W, Py / H)`
-	**/
-	overload extern public inline function pixelToRelative(point:Point2D):Point2D {
-		return new Point2D(point.x / width, point.y / height);
-	}
-
-	/**
-		Converts a `Point2D` from relative coordinates (for example, `(0.5, 0.5)`) to pixel coordinates, for this image (for example, `(121, 435)`).
-		@param x The X component of the `Point2D` in relative coordinates
-		@param y The Y component of the `Point2D` in relative coordinates
-		@return A `Point2D` in pixel coordinates, such that: `P = (x * W, y * H)`
-	**/
-	overload extern public inline function pixelToRelative(x:Float, y:Float):Point2D {
-		return new Point2D(x / width, y / height);
-	}
-
-	/**
-		Converts a `Point2D` from relative coordinates (for example, `(0.5, 0.5)`) to pixel coordinates, for this image (for example, `(121, 435)`).
-		@param point A `Point2D` in relative coordinates
-		@return A `Point2D` in pixel coordinates, such that: `P = (Rx * W, Ry * H)`
-	**/
-	overload extern public inline function relativeToPixel(point:Point2D):Point2D {
-		return new Point2D(point.x * width, point.y * height);
-	}
-
-	/**
-		Converts a `Point2D` from pixel coordinates (for example, `(121, 435)`) to relative coordinates, for this image (for example, `(0.5, 0.5)`).
-		@param x The X component of the `Point2D` in pixel coordinates
-		@param y The Y component of the `Point2D` in pixel coordinates
-		@return A `Point2D` in relative coordinates, such that: `R = (x / W, y / H)`
-	**/
-	overload extern public inline function relativeToPixel(x:Float, y:Float):Point2D {
-		return new Point2D(x * width, y * height);
 	}
 
 
@@ -1336,132 +1172,85 @@ abstract Image(ByteArray) {
 	//--------------------------------------------------------------------------
 
 	/**
-	    Checks whether or not this image currently has a view
-
-		If `view`'s dimensions are all 0'ed out, or are greater than/the same as the image's dimensions, this will return false.
+		Reports whether a non-null view is installed on this image.
+		An explicit empty view returns true even though it permits no pixel writes.
+		An explicit full-size rectangle also returns true. This checks presence of
+		selection state, not whether the selection differs from the whole image.
 	**/
-	public inline function hasView():Bool {
-		return (
-			#if vision_higher_width_cap this.getInt32 #else this.getUInt16 #end (WIDTH_BYTES) != 0 ||
-			#if vision_higher_width_cap this.getInt32 #else this.getUInt16 #end (WIDTH_BYTES + DATA_GAP) != 0 ||
-			#if vision_higher_width_cap this.getInt32 #else this.getUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES) != 0 ||
-			#if vision_higher_width_cap this.getInt32 #else this.getUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES + DATA_GAP) != 0 ||
-			this.get(WIDTH_BYTES + VIEW_XY_BYTES + VIEW_WH_BYTES) != 0
-		);
-	}
+	public inline function hasView():Bool return this.hasView();
 
 	/**
-	    Sets the current `ImageView`, and returns this image.
+		Installs a shared selection for subsequent selection-aware writes.
+		Does not crop pixels, alter dimensions, or reset the image coordinate origin.
+		The view is retained by reference: later edits affect this image and any other
+		images sharing it. Pass `view.snapshot()` to isolate the selection from edits.
+		Bounds outside the image are clipped during operations. Reads still access
+		the whole image; filters may sample outside the selected destination pixels.
 
-		If `view`'s dimensions are all 0'ed out, or are greater than/the same as the image's dimensions, `hasView()` will return false.
-
-		If you want to remove the currently set `ImageView`, check out `removeView()`.
-
-		@param view The `ImageView` to set to.
-		@return This image, after applying the view.
+		@param view Selection in image coordinates. Null selects the whole image;
+		an explicit view with zero width or height selects nothing.
+		@return This image for chaining.
+		@see ImageView
 	**/
-	public inline function setView(view:ImageView):Image {
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES, view.x);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES + DATA_GAP, view.y);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES, view.width >= width ? 0 : view.width);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES + DATA_GAP, view.height >= height ? 0 : view.height);
-		this.set(WIDTH_BYTES + VIEW_XY_BYTES + VIEW_WH_BYTES, view.shape);
+	public inline function setView(view:Null<ImageView>):Image {
+		this.setView(view);
 		return cast this;
 	}
 
 	/**
-	    Gets the currently set `ImageView`.
+		Returns the installed selection object, or null when the whole image is selected.
+		The returned view is the live shared object, not a copy. Mutating it changes
+		this image's selection for subsequent operations. Use `snapshot()` on a
+		non-null result to obtain independent selection state.
 	**/
-	public inline function getView():ImageView {
-		return {
-			x: 		#if vision_higher_width_cap this.getInt32 #else this.getUInt16 #end (WIDTH_BYTES),
-			y: 		#if vision_higher_width_cap this.getInt32 #else this.getUInt16 #end (WIDTH_BYTES + DATA_GAP),
-			width: 	#if vision_higher_width_cap this.getInt32 #else this.getUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES),
-			height: #if vision_higher_width_cap this.getInt32 #else this.getUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES + DATA_GAP),
-			shape: 	this.get(WIDTH_BYTES + VIEW_XY_BYTES + VIEW_WH_BYTES),
-		}
-	}
+	public inline function getView():Null<ImageView> return this.getView();
 
 	/**
-	    Removes the currently set `ImageView`, and returns this image.
+		Removes the installed view, permitting writes throughout the image.
+		Equivalent to `setView(null)`. Does not modify pixels or mutate the detached
+		view object, which may still be referenced by other images or compositions.
+		Already opened acceleration batches retain their own frozen selection.
+
+		@return This image for chaining.
 	**/
 	public inline function removeView():Image {
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES, 0);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES + DATA_GAP, 0);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES, 0);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES + DATA_GAP, 0);
-		this.set(WIDTH_BYTES + VIEW_XY_BYTES + VIEW_WH_BYTES, 0);
+		this.removeView();
 		return cast this;
 	}
 
 	/**
-	    Copies the view from the given `Image` into this image.
+		Replaces this image's view with an independent snapshot of another image's view.
+		Copies selection state only, not pixels or dimensions. Coordinates are preserved
+		without scaling or translation; operations clip them to this image's bounds.
+		Later edits to the source selection do not affect this copy. Procedural views
+		are evaluated synchronously into masks while taking the snapshot.
+
+		@param from Image whose current selection is copied. If it has no view,
+		this image's view is removed as well.
+		@return This image for chaining.
 	**/
 	public inline function copyViewFrom(from:Image):Image {
-		var view = from.getView();
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES, view.x);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES + DATA_GAP, view.y);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES, view.width);
-		#if vision_higher_width_cap this.setInt32 #else this.setUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES + DATA_GAP, view.height);
-		this.set(WIDTH_BYTES + VIEW_XY_BYTES + VIEW_WH_BYTES, view.shape);
-
+		this.copyViewFrom(from.backend());
 		return cast this;
 	}
 
 	/**
-	    Checks whether or not the given pixel in coordinates `(x, y)` is inside the given `ImageView`, 
-		or inside currently set `ImageView` (if `v` is `null`).
+		Tests whether a pixel is both inside this image and inside a selection.
+		Uses the image-clipped cached membership of the selection, including cached
+		procedural predicates. Call `ImageView.invalidate()` after changing state
+		captured by a predicate before querying again.
 
-		If `v` is null, and this image's view isn't set (check out `hasView()` for more details), 
-		this function calls `hasPixel()` to remove unnecessary calculations.
-
-		@param x The x position of the pixel
-		@param y The y position of the pixel
-		@param v A view to check against, or `null` if you want to check against this image's view.
-		@return Whether or not the given pixel is inside the view.
+		@param x Image-space column; coordinates outside this image return false.
+		@param y Image-space row; coordinates outside this image return false.
+		@param view Optional selection override. Omitted or null uses the current
+		view; it does not bypass an installed view. Without either view, every
+		in-bounds pixel returns true.
+		@return True if both image bounds and selection permit the pixel.
 	**/
-	public inline function hasPixelInView(x:Int, y:Int, ?v:ImageView):Bool {
-		if (!hasView() && v == null) {
-			return hasPixel(x, y);
-		}
-		var has = false;
-		final view = v != null ? v : view; //reduces calls to get_view
-		switch view.shape {
-			case RECTANGLE: has = (x < (view.x + view.width) && y < (view.y + view.height) && x >= (view.x) && y >= (view.y));
-			case RECTANGLE_INVERTED: has = !(x < (view.x + view.width) && y < (view.y + view.height) && x >= (view.x) && y >= (view.y));
-			case RHOMBUS: has = ((x - view.x - view.width / 2).abs() / (view.width / 2) + (y - view.y - view.height / 2).abs() / (view.height / 2) <= 1);
-			case RHOMBUS_INVERTED: has = !((x - view.x - view.width / 2).abs() / (view.width / 2) + (y - view.y - view.height / 2).abs() / (view.height / 2) <= 1);
-			case ELLIPSE, ELLIPSE_INVERTED: {
-				//calculate the focal points of the ellipse
-				//F = sqrt(a^2 - b^2)
-				//a = major axis / 2
-				//b = minor axis / 2
-				if (view.width > view.height) {
-					final a = view.width / 2;
-					final b = view.height / 2;
-					final c = Math.sqrt(a * a - b * b);
-					final f1 = new Point2D(view.x + view.width / 2 - c, view.y + view.height / 2);
-					final f2 = new Point2D(view.x + view.width / 2 + c, view.y + view.height / 2);
-					final p = new IntPoint2D(x, y);
-					has = f1.distanceBetweenPoints(p) + f2.distanceBetweenPoints(p) <= view.width;
-					if (view.shape == ELLIPSE_INVERTED) has = !has;
-				} else if (view.height > view.width) {
-					final a = view.height / 2;
-					final b = view.width / 2;
-					final c = Math.sqrt(a * a - b * b);
-					final f1 = new Point2D(view.x + view.width / 2, view.y + view.height / 2 - c);
-					final f2 = new Point2D(view.x + view.width / 2, view.y + view.height / 2 + c);
-					final p = new IntPoint2D(x, y);
-					has = f1.distanceBetweenPoints(p) + f2.distanceBetweenPoints(p) <= view.height;
-					if (view.shape == ELLIPSE_INVERTED) has = !has;
-				} else {
-					//just check if the distance from the point to the center is larger than the radius of the circle
-					has = new Point2D(x, y).distanceBetweenPoints(new Point2D(view.x + view.width / 2, view.y + view.height / 2)) <= (view.width / 2);
-					if (view.shape == ELLIPSE_INVERTED) has = !has;
-				}
-			}
-		}
-		return has;
+	public inline function hasPixelInView(x:Int, y:Int, ?view:ImageView):Bool {
+		if (!hasPixel(x, y)) return false;
+		final selection = view == null ? this.getView() : view;
+		return selection == null || selection.compile(width, height).contains(x, y);
 	}
 
 	//--------------------------------------------------------------------------
@@ -1479,27 +1268,27 @@ abstract Image(ByteArray) {
 
 	#if (openfl || flash)
 	@:to public function toBitmapData():flash.display.BitmapData {
-		return ImageIO.to.framework.flash.bitmapdata(cast this);
+		return (#if flash ImageIO.to.framework.flash #else ImageIO.to.framework.openfl #end).bitmapdata(cast this);
 	}
 
 	@:from public static function fromBitmapData(bitmapData:flash.display.BitmapData):Image {
-		return ImageIO.from.framework.flash.bitmapdata(bitmapData);
+		return (#if flash ImageIO.from.framework.flash #else ImageIO.from.framework.openfl #end).bitmapdata(bitmapData);
 	}
 
 	@:to public function toShape():flash.display.Shape {
-		return ImageIO.to.framework.flash.shape(cast this);
+		return (#if flash ImageIO.to.framework.flash #else ImageIO.to.framework.openfl #end).shape(cast this);
 	}
 
 	@:from public static function fromShape(shape:flash.display.Shape):Image {
-		return ImageIO.from.framework.flash.shape(shape);
+		return (#if flash ImageIO.from.framework.flash #else ImageIO.from.framework.openfl #end).shape(shape);
 	}
 
 	@:to public function toSprite():flash.display.Sprite {
-		return ImageIO.to.framework.flash.sprite(cast this);
+		return (#if flash ImageIO.to.framework.flash #else ImageIO.to.framework.openfl #end).sprite(cast this);
 	}
 
 	@:from public static function fromSprite(sprite:flash.display.Sprite):Image {
-		return ImageIO.from.framework.flash.sprite(sprite);
+		return (#if flash ImageIO.from.framework.flash #else ImageIO.from.framework.openfl #end).sprite(sprite);
 	}
 	#end
 
@@ -1574,54 +1363,19 @@ abstract Image(ByteArray) {
 		@return a new `Image`
 	**/
 	@:from public static inline function from2DArray(array:Array<Array<Color>>):Image {
-
-		var h = array.length;
-		var w = array[0].length;
-
-		var byteArray:ByteArray = new ByteArray(w * h * 4 + OFFSET);
-		var flat = array.flatten();
-		for (i in 0...flat.length) {
-			var color = flat[i];
-			byteArray[OFFSET + i * 4] 	  = color.alpha;
-			byteArray[OFFSET + i * 4 + 1] = color.red;
-			byteArray[OFFSET + i * 4 + 2] = color.green;
-			byteArray[OFFSET + i * 4 + 3] = color.blue;
-		}
-
-		#if vision_higher_width_cap byteArray.setInt32 #else byteArray.setUInt16 #end (0, w);
-		#if vision_higher_width_cap byteArray.setInt32 #else byteArray.setUInt16 #end (WIDTH_BYTES, 0);
-		#if vision_higher_width_cap byteArray.setInt32 #else byteArray.setUInt16 #end (WIDTH_BYTES + DATA_GAP, 0);
-		#if vision_higher_width_cap byteArray.setInt32 #else byteArray.setUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES, 0);
-		#if vision_higher_width_cap byteArray.setInt32 #else byteArray.setUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES + DATA_GAP, 0);
-		byteArray.set(WIDTH_BYTES + VIEW_XY_BYTES + VIEW_WH_BYTES, 0);
-
-		return cast byteArray;
+		return ImageIO.from.colorRows(array);
 	}
 
 	/**
-		Returns a new, 2-dimensional array, with each cell containing the pixel on the image at it's indices (`array[x][y]` = `image.getPixel(x, y)`)
+		Returns a new, 2-dimensional array, with each cell containing the pixel on the image at it's indices (`array[y][x]` = `image.getPixel(x, y)`)
 		@return a 2D array of colors.
 	**/
 	@:to public inline function to2DArray():Array<Array<Color>> {
-		var arr = [];
-		for (i in 0...height) {
-			arr[i] = [];
-			for (j in 0...width) {
-				arr[i][j] = getUnsafePixel(j, i);
-			}
-		}
-
-		return arr;
+		return ImageIO.to.colorRows(cast this);
 	}
 
 	@:to public inline function toArray():Array<Color> {
-		var array:Array<Color> = [];
-		var i = OFFSET;
-		while (i < this.length) {
-			array.push(Color.fromRGBA(this[i + 1], this[i + 2], this[i + 3], this[i]));
-			i += 4;
-		}
-		return array;
+		return ImageIO.to.colors(cast this);
 	}
 	/**
 		Takes a `ByteArray`/`haxe.io.Bytes` instance and some stats, and returns a new image instance
@@ -1631,24 +1385,7 @@ abstract Image(ByteArray) {
 		@param height Optional, the height of the returned image. determined automatically, can be overridden by setting this parameter
 	**/
 	public static inline function loadFromBytes(bytes:ByteArray, width:Int, ?height:Int):Image {
-		var h:Int;
-		if (height == null) {
-			h = (bytes.length / 4 / width).ceil();
-		} else {
-			h = height;
-		}
-		var array = new ByteArray(width * h * 4 + OFFSET);
-		array.fill(0, array.length, 0);
-		#if vision_higher_width_cap array.setInt32 #else array.setUInt16 #end (0, width);
-		#if vision_higher_width_cap array.setInt32 #else array.setUInt16 #end (WIDTH_BYTES, 0);
-		#if vision_higher_width_cap array.setInt32 #else array.setUInt16 #end (WIDTH_BYTES + DATA_GAP, 0);
-		#if vision_higher_width_cap array.setInt32 #else array.setUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES, 0);
-		#if vision_higher_width_cap array.setInt32 #else array.setUInt16 #end (WIDTH_BYTES + VIEW_XY_BYTES + DATA_GAP, 0);
-		array.set(WIDTH_BYTES + VIEW_XY_BYTES + VIEW_WH_BYTES, 0);
-
-		array.blit(OFFSET, bytes, 0, bytes.length);
-
-		return cast array;
+		return ImageIO.from.bytes.argb(bytes, width, height);
 	}
 
 	/**
@@ -1656,7 +1393,7 @@ abstract Image(ByteArray) {
 		@return A new `ByteArray`
 	**/
 	@:to overload public extern inline function exportToBytes():ByteArray {
-		return underlying.sub(OFFSET, underlying.length - OFFSET);
+		return ImageIO.to.bytes.pixels(cast this);
 	}
 
 	/**
@@ -1665,7 +1402,7 @@ abstract Image(ByteArray) {
 		@return A new `ByteArray`
 	**/
 	overload public extern inline function exportToBytes(?colorFormat:PixelFormat = ARGB):ByteArray {
-		return inline PixelFormat.convertPixelFormat(underlying.sub(OFFSET, underlying.length - OFFSET), ARGB, colorFormat);
+		return ImageIO.to.bytes.pixels(cast this, colorFormat);
 	}
 
 	//--------------------------------------------------------------------------
@@ -1690,26 +1427,5 @@ abstract Image(ByteArray) {
 			lhs.setUnsafePixel(x, y, color & rhs.getUnsafePixel(x, y));
 		});
 		return lhs;
-	}
-}
-
-private class PixelIterator {
-	var i = 0;
-	var img:Image;
-
-	public inline function new(img:Image) {
-		this.img = img;
-	}
-
-	public inline function next():Pixel {
-		final x = i % img.width;
-		final y = Math.floor(i / img.width);
-		var pixel:Pixel = {x: x, y: y, color: img.getPixel(x, y)};
-		i++;
-		return pixel;
-	}
-
-	public inline function hasNext():Bool {
-		return i < (img.width * img.height);
 	}
 }

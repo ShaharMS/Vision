@@ -6,10 +6,16 @@ import vision.algorithms.PerspectiveWarp;
 import vision.ds.Point2D;
 import vision.exceptions.SingularMatrixError;
 
+/**
+	Homography construction from matched point sets and duplicate points.
+**/
 @:access(vision.algorithms.PerspectiveWarp)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class PerspectiveWarpTest extends utest.Test {
+	/**
+		Returns the four corners of the unit square in correspondence order.
+	**/
 	function unitSquare():Array<Point2D> {
 		return [new Point2D(0, 0), new Point2D(1, 0), new Point2D(1, 1), new Point2D(0, 1)];
 	}

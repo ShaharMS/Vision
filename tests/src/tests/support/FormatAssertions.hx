@@ -4,7 +4,13 @@ import utest.Assert;
 import vision.ds.ByteArray;
 import vision.ds.Image;
 
+/**
+	Shared fixtures and assertions for image format tests.
+**/
 class FormatAssertions {
+	/**
+		Creates a fixed 3 × 2 raster with distinct opaque colors.
+	**/
 	public static function fixtureImage():Image {
 		var image = new Image(3, 2);
 		var colors = [
@@ -21,6 +27,9 @@ class FormatAssertions {
 		return image;
 	}
 
+	/**
+		Checks each expected signature byte against the beginning of the actual byte stream.
+	**/
 	public static function bytesStartWith(bytes:ByteArray, prefix:Array<Int>):Void {
 		Assert.isTrue(bytes.length >= prefix.length);
 		for (index in 0...prefix.length) {
@@ -28,6 +37,9 @@ class FormatAssertions {
 		}
 	}
 
+	/**
+		Asserts equal dimensions and matching ARGB pixels at every coordinate.
+	**/
 	public static function imagesEqual(expected:Image, actual:Image):Void {
 		ImageAssertions.hasDimensions(actual, expected.width, expected.height);
 		for (y in 0...expected.height) {
@@ -37,6 +49,9 @@ class FormatAssertions {
 		}
 	}
 
+	/**
+		Returns a short byte sequence that lacks a valid image header.
+	**/
 	public static function malformedBytes():ByteArray {
 		return ByteArray.from([0x00, 0x11, 0x22, 0x33, 0x44], 1);
 	}

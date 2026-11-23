@@ -4,6 +4,9 @@ import tests.support.ExceptionAssertions;
 import utest.Assert;
 import vision.exceptions.LibraryRequired;
 
+/**
+	Dependency names in framework integration errors.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class LibraryRequiredTest extends utest.Test {

@@ -8,6 +8,9 @@ import vision.algorithms.KernelResampler;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Kernel resizing and sample values from the cubic weight function.
+**/
 @:access(vision.algorithms.KernelResampler)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

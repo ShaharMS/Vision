@@ -11,6 +11,9 @@ import vision.ds.Image;
 import vision.ds.Point2D;
 import vision.ds.specifics.HoughCircleOptions;
 
+/**
+	Circle detection, radius filters, spacing and circle value copying.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class HoughCircleTest extends utest.Test {
@@ -107,6 +110,9 @@ class HoughCircleTest extends utest.Test {
 		Assert.equals(0, result.length);
 	}
 
+	/**
+		Builds circle options suitable for the synthetic raster sizes.
+	**/
 	function createOptions():HoughCircleOptions {
 		var options = new HoughCircleOptions();
 		options.cannyLowThreshold = 20;
@@ -115,6 +121,9 @@ class HoughCircleTest extends utest.Test {
 		return options;
 	}
 
+	/**
+		Finds a circle near the expected center and radius within a pixel tolerance.
+	**/
 	function findCircle(circles:Array<Circle2D>, center:Point2D, radius:Float, tolerance:Float = 1.5):Circle2D {
 		for (circle in circles) {
 			if (Math.abs(circle.center.x - center.x) > tolerance || Math.abs(circle.center.y - center.y) > tolerance) {

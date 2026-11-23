@@ -4,10 +4,16 @@ import tests.support.ApproxAssertions;
 import utest.Assert;
 import vision.ds.Point3D;
 
+/**
+	Three-dimensional point construction, copying and Euclidean distance.
+**/
 @:access(vision.ds.Point3D)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class Point3DTest extends utest.Test {
+	/**
+		Creates the point fixture with fixed, distinct coordinates.
+	**/
 	function createPoint():Point3D {
 		return new Point3D(1, 2, 2);
 	}

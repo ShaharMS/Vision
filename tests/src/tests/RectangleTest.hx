@@ -3,10 +3,16 @@ package tests;
 import utest.Assert;
 import vision.ds.Rectangle;
 
+/**
+	Integer rectangle origin and extent fields.
+**/
 @:access(vision.ds.Rectangle)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class RectangleTest extends utest.Test {
+	/**
+		Creates the position and extent fixture.
+	**/
 	function createRectangle():Rectangle {
 		return {x: -2, y: 3, width: 5, height: 7};
 	}

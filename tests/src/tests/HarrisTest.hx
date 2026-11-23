@@ -10,6 +10,9 @@ import vision.ds.Matrix2D;
 import vision.ds.specifics.HarrisCornerOptions;
 import vision.ds.specifics.HarrisResponseOptions;
 
+/**
+	Corner response ordering, filtering, sorting and minimum spacing.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class HarrisTest extends utest.Test {
@@ -19,17 +22,6 @@ class HarrisTest extends utest.Test {
 	@:visionRequires("image_fixture")
 	function test_computeResponse__default() {
 		var response = Harris.computeResponse(new Image(3, 2, Color.BLACK));
-		Assert.equals(3, response.width);
-		Assert.equals(2, response.height);
-		Assert.equals(0.0, response.get(0, 0));
-	}
-
-	@:visionTestId("vision.Vision.harrisCornerResponse#default")
-	@:visionMaturity("semantic")
-	@:visionLifecycle("active")
-	@:visionRequires("image_fixture")
-	function test_harrisCornerResponse__default() {
-		var response = Vision.harrisCornerResponse(new Image(3, 2, Color.BLACK));
 		Assert.equals(3, response.width);
 		Assert.equals(2, response.height);
 		Assert.equals(0.0, response.get(0, 0));
@@ -75,17 +67,17 @@ class HarrisTest extends utest.Test {
 		Assert.equals(0, result.length);
 	}
 
-	@:visionTestId("vision.Vision.harrisCorners#square-corners")
+	@:visionTestId("vision.Vision.harrisCornerDetection#square-corners")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	@:visionRequires("image_fixture")
-	function test_harrisCorners__squareReturnsFourCorners() {
+	function test_harrisCornerDetection__squareReturnsFourCorners() {
 		var options = new HarrisCornerOptions();
 		options.relativeThreshold = 0.15;
 		options.minimumDistance = 4;
 		options.maxCorners = 4;
 		options.borderMargin = 2;
-		var corners = Vision.harrisCorners(createCornerFixture(), options);
+		var corners = Vision.harrisCornerDetection(createCornerFixture(), options);
 		Assert.equals(4, corners.length);
 		assertSortedByStrength(createCornerFixture(), corners);
 		assertContainsCornerNear(corners, 6, 6, 2.0);
@@ -149,6 +141,9 @@ class HarrisTest extends utest.Test {
 		assertCorner(corners[1], 2, 7);
 	}
 
+	/**
+		Builds a raster with contrasting regions for response comparison.
+	**/
 	function createCornerFixture():Image {
 		var image = new Image(18, 18, Color.BLACK);
 		for (y in 6...15) {
@@ -157,6 +152,9 @@ class HarrisTest extends utest.Test {
 		return image;
 	}
 
+	/**
+		Finds the strongest corner response within the selected rectangle.
+	**/
 	function maxInRegion(matrix:Matrix2D, startX:Int, startY:Int, endX:Int, endY:Int):Float {
 		var maximum = matrix.get(startX, startY);
 		for (y in startY...endY + 1) {
@@ -168,17 +166,26 @@ class HarrisTest extends utest.Test {
 		return maximum;
 	}
 
+	/**
+		Builds a response matrix with peaks at fixed coordinates.
+	**/
 	function createResponseFixture(width:Int, height:Int, peaks:Array<{x:Int, y:Int, value:Float}>):Matrix2D {
 		var response = new Matrix2D(width, height, 0);
 		for (peak in peaks) response.set(peak.x, peak.y, peak.value);
 		return response;
 	}
 
+	/**
+		Compares one detected corner with expected coordinates.
+	**/
 	function assertCorner(corner:IntPoint2D, expectedX:Int, expectedY:Int):Void {
 		Assert.equals(expectedX, corner.x);
 		Assert.equals(expectedY, corner.y);
 	}
 
+	/**
+		Checks for a detected corner within the allowed distance.
+	**/
 	function assertContainsCornerNear(corners:Array<IntPoint2D>, expectedX:Int, expectedY:Int, maximumDistance:Float):Void {
 		for (corner in corners) {
 			var deltaX = corner.x - expectedX;
@@ -188,6 +195,9 @@ class HarrisTest extends utest.Test {
 		Assert.fail('Expected a detected corner near ($expectedX, $expectedY).');
 	}
 
+	/**
+		Checks response ranking and the stable coordinate tie break.
+	**/
 	function assertSortedByStrength(image:Image, corners:Array<IntPoint2D>):Void {
 		var response = Harris.computeResponse(image);
 		for (index in 1...corners.length) {
@@ -201,6 +211,9 @@ class HarrisTest extends utest.Test {
 		}
 	}
 
+	/**
+		Checks the coordinate ordering expected for equal corner scores.
+	**/
 	function isCoordinateOrdered(left:IntPoint2D, right:IntPoint2D):Bool {
 		if (left.y < right.y) return true;
 		if (left.y > right.y) return false;

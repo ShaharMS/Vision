@@ -8,6 +8,9 @@ import vision.algorithms.Canny;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Individual edge pipeline stages, including thinning and hysteresis.
+**/
 @:access(vision.algorithms.Canny)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

@@ -4,6 +4,9 @@ import tests.support.ExceptionAssertions;
 import vision.ds.Matrix2D;
 import vision.exceptions.InvalidCramerCoefficientsMatrix;
 
+/**
+	Coefficient dimensions in the nonsquare matrix diagnostic.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class InvalidCramerCoefficientsMatrixTest extends utest.Test {

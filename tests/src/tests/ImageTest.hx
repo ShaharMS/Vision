@@ -1,6 +1,5 @@
 package tests;
 
-import tests.support.ApproxAssertions;
 import tests.support.CollectionAssertions;
 import tests.support.ExceptionAssertions;
 import tests.support.ImageAssertions;
@@ -10,24 +9,47 @@ import vision.ds.ByteArray;
 import vision.ds.Color;
 import vision.ds.Image;
 import vision.ds.ImageView;
-import vision.ds.ImageViewShape;
-import vision.ds.Point2D;
 import vision.ds.Rectangle;
 
+/**
+	Image construction, pixel access and drawing, region selection, geometry and acceleration.
+**/
 @:access(vision.ds.Image)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ImageTest extends utest.Test {
+/**
+	Builds a raster whose colors vary with pixel coordinates.
+**/
 function createImage(width:Int = 4, height:Int = 4):Image {
 return ManualFixtures.coordinateImage(width, height);
 }
 
+/**
+	Builds the selection fixture for image tests.
+**/
 function createView():ImageView {
-return ManualFixtures.rectangleView(1, 1, 2, 1, ImageViewShape.RECTANGLE);
+return ManualFixtures.rectangleView(1, 1, 2, 1);
 }
 
+/**
+	Returns the fixture color used to check blending.
+**/
 function overlayColor():Color {
 return Color.fromRGBA(255, 255, 255, 128);
+}
+
+@:visionTestId("vision.ds.Image.accelerate#blocking")
+function test_accelerate__blocking() {
+	final source = new Image(2, 2, 0xff000000);
+	final batch = source.accelerate().setPixel(1, 0, 0xff123456).invert();
+	Assert.equals(0xff000000, source.getPixel(1, 0));
+	final result = batch.commit();
+	Assert.equals(0xffedcba9, result.getPixel(1, 0));
+	Assert.equals(0xff000000, source.getPixel(1, 0));
+	ExceptionAssertions.throwsType(() -> batch.commit(), vision.exceptions.VisionError);
+	source.accelerate().clear(0xffabcdef).commit(InPlace);
+	Assert.equals(0xffabcdef, source.getPixel(1, 0));
 }
 
 @:visionTestId("vision.ds.Image.underlying#default")
@@ -35,7 +57,7 @@ return Color.fromRGBA(255, 255, 255, 128);
 @:visionLifecycle("active")
 function test_underlying__default() {
 var instance = new Image(2, 3, 0x11223344);
-Assert.isTrue(instance.underlying.length > instance.exportToBytes().length);
+Assert.equals(instance.exportToBytes().length, instance.underlying.length);
 Assert.equals(24, instance.exportToBytes().length);
 }
 
@@ -44,6 +66,40 @@ Assert.equals(24, instance.exportToBytes().length);
 @:visionLifecycle("active")
 function test_width__default() {
 Assert.equals(5, ManualFixtures.oddSizedImage().width);
+}
+
+@:visionTestId("vision.ds.Image.width#wide")
+function test_width__wide() {
+	final image = new Image(65537, 1);
+	image.setPixel(65536, 0, 0xff123456);
+	image.setView(ImageView.rectangle(65536, 0, 1, 1));
+	Assert.equals(65537, image.width);
+	Assert.equals(65536, image.getView().x);
+	Assert.equals(0xff123456, image.getPixel(65536, 0));
+}
+
+@:visionTestId("vision.ds.Image.fillColor#largeRegion")
+function test_fillColor__largeRegion() {
+	final image = new Image(400, 300, Color.WHITE);
+	image.drawLine(399, 0, 399, 299, Color.BLACK);
+	image.fillColor(new vision.ds.IntPoint2D(0, 0), Color.RED);
+	Assert.equals(Color.RED, image.getPixel(398, 299));
+	Assert.equals(Color.BLACK, image.getPixel(399, 299));
+}
+
+@:visionTestId("vision.ds.Image.fillUntilColor#border")
+function test_fillUntilColor__border() {
+	final image = new Image(5, 1, Color.WHITE);
+	image.setPixel(1, 0, Color.RED);
+	image.setPixel(3, 0, Color.BLACK);
+	image.fillUntilColor(new vision.ds.IntPoint2D(0, 0), Color.RED, Color.BLACK);
+	Assert.equals(Color.RED, image.getPixel(0, 0));
+	Assert.equals(Color.RED, image.getPixel(2, 0));
+	Assert.equals(Color.BLACK, image.getPixel(3, 0));
+	Assert.equals(Color.WHITE, image.getPixel(4, 0));
+	image.fillUntilColor(new vision.ds.IntPoint2D(3, 0), Color.BLUE, Color.BLACK);
+	Assert.equals(Color.RED, image.getPixel(2, 0));
+	Assert.equals(Color.WHITE, image.getPixel(4, 0));
 }
 
 @:visionTestId("vision.ds.Image.height#default")
@@ -57,7 +113,7 @@ Assert.equals(3, ManualFixtures.oddSizedImage().height);
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 function test_view__default() {
-ImageAssertions.viewEquals({x: 0, y: 0, width: 0, height: 0, shape: ImageViewShape.RECTANGLE}, createImage().view);
+ImageAssertions.viewEquals(null, createImage().view);
 }
 
 @:visionTestId("vision.ds.Image.getPixel#default")
@@ -327,75 +383,6 @@ ImageAssertions.hasDimensions(instance, 3, 3);
 ImageAssertions.pixelEquals(instance, 2, 1, ManualFixtures.coordinateColor(2, 1));
 }
 
-@:visionTestId("vision.ds.Image.forEachPixel#default")
-@:visionMaturity("semantic")
-@:visionLifecycle("active")
-function test_forEachPixel__default() {
-var visited:Array<{x:Int, y:Int, color:Color}> = [];
-createImage(2, 2).forEachPixel((x, y, color) -> visited.push({x: x, y: y, color: color}));
-var expected = [
-	{x: 0, y: 0},
-	{x: 0, y: 1},
-	{x: 1, y: 0},
-	{x: 1, y: 1}
-];
-Assert.equals(expected.length, visited.length);
-for (index in 0...expected.length) {
-	Assert.equals(expected[index].x, visited[index].x);
-	Assert.equals(expected[index].y, visited[index].y);
-	ImageAssertions.colorEquals(ManualFixtures.coordinateColor(expected[index].x, expected[index].y), visited[index].color);
-}
-}
-
-@:visionTestId("vision.ds.Image.forEachPixelInView#default")
-@:visionMaturity("semantic")
-@:visionLifecycle("active")
-function test_forEachPixelInView__default() {
-var instance = createImage(4, 4);
-instance.setView(createView());
-var visited = [];
-instance.forEachPixelInView((x, y, color) -> visited.push('$x,$y'));
-CollectionAssertions.values(['1,1', '2,1'], visited);
-}
-
-@:visionTestId("vision.ds.Image.iterator#default")
-@:visionMaturity("semantic")
-@:visionLifecycle("active")
-function test_iterator__default() {
-var count = 0;
-for (_ in createImage(3, 2).iterator()) {
-count++;
-}
-Assert.equals(6, count);
-}
-
-@:visionTestId("vision.ds.Image.center#default")
-@:visionMaturity("semantic")
-@:visionLifecycle("active")
-function test_center__default() {
-var center = createImage(4, 3).center();
-ApproxAssertions.equalsFloat(2, center.x);
-ApproxAssertions.equalsFloat(1.5, center.y);
-}
-
-@:visionTestId("vision.ds.Image.pixelToRelative#default")
-@:visionMaturity("semantic")
-@:visionLifecycle("active")
-function test_pixelToRelative__default() {
-var result = createImage(4, 4).pixelToRelative(new Point2D(2, 1));
-ApproxAssertions.equalsFloat(0.5, result.x);
-ApproxAssertions.equalsFloat(0.25, result.y);
-}
-
-@:visionTestId("vision.ds.Image.relativeToPixel#default")
-@:visionMaturity("semantic")
-@:visionLifecycle("active")
-function test_relativeToPixel__default() {
-var result = createImage(4, 4).relativeToPixel(new Point2D(0.5, 0.25));
-ApproxAssertions.equalsFloat(2, result.x);
-ApproxAssertions.equalsFloat(1, result.y);
-}
-
 @:visionTestId("vision.ds.Image.hasView#default")
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
@@ -432,7 +419,7 @@ var instance = createImage(4, 4);
 instance.setView(createView());
 instance.removeView();
 Assert.isFalse(instance.hasView());
-ImageAssertions.viewEquals({x: 0, y: 0, width: 0, height: 0, shape: ImageViewShape.RECTANGLE}, instance.getView());
+ImageAssertions.viewEquals(null, instance.getView());
 }
 
 @:visionTestId("vision.ds.Image.copyViewFrom#default")
@@ -463,14 +450,14 @@ Assert.isFalse(instance.hasPixelInView(3, 3));
 @:visionLifecycle("active")
 function test_hasPixelInView__ellipse() {
 var instance = createImage(6, 4);
-var view = ManualFixtures.rectangleView(1, 1, 4, 2, ImageViewShape.ELLIPSE);
+var view = ImageView.ellipse(1, 1, 4, 2);
 Assert.isTrue(instance.hasPixelInView(3, 2, view));
-Assert.isFalse(instance.hasPixelInView(1, 1, view));
+Assert.isFalse(instance.hasPixelInView(1, 0, view));
 instance.setView(view);
 instance.setPixel(3, 2, 0xFFFFFFFF);
-instance.setPixel(1, 1, 0xFFFFFFFF);
+instance.setPixel(1, 0, 0xFFFFFFFF);
 ImageAssertions.pixelEquals(instance, 3, 2, 0xFFFFFFFF);
-ImageAssertions.pixelEquals(instance, 1, 1, ManualFixtures.coordinateColor(1, 1));
+ImageAssertions.pixelEquals(instance, 1, 0, ManualFixtures.coordinateColor(1, 0));
 }
 
 @:visionTestId("vision.ds.Image.hasPixelInView#ellipseInverted")
@@ -478,14 +465,14 @@ ImageAssertions.pixelEquals(instance, 1, 1, ManualFixtures.coordinateColor(1, 1)
 @:visionLifecycle("active")
 function test_hasPixelInView__ellipseInverted() {
 var instance = createImage(6, 4);
-var view = ManualFixtures.rectangleView(1, 1, 4, 2, ImageViewShape.ELLIPSE_INVERTED);
+var view = ImageView.ellipse(1, 1, 4, 2).invert({x: 0, y: 0, width: 6, height: 4});
 Assert.isFalse(instance.hasPixelInView(3, 2, view));
-Assert.isTrue(instance.hasPixelInView(1, 1, view));
+Assert.isTrue(instance.hasPixelInView(1, 0, view));
 instance.setView(view);
 instance.setPixel(3, 2, 0xFFFFFFFF);
-instance.setPixel(1, 1, 0xFFFFFFFF);
+instance.setPixel(1, 0, 0xFFFFFFFF);
 ImageAssertions.pixelEquals(instance, 3, 2, ManualFixtures.coordinateColor(3, 2));
-ImageAssertions.pixelEquals(instance, 1, 1, 0xFFFFFFFF);
+ImageAssertions.pixelEquals(instance, 1, 0, 0xFFFFFFFF);
 }
 
 @:visionTestId("vision.ds.Image.from2DArray#default")

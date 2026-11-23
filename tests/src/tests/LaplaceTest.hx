@@ -7,8 +7,11 @@ import utest.Assert;
 import vision.algorithms.Laplace;
 import vision.ds.Color;
 import vision.ds.Image;
-import vision.ds.gaussian.GaussianKernelSize;
+import vision.ds.specifics.GaussianKernelSize;
 
+/**
+	Laplacian responses and the thresholded blur-plus-Laplacian path.
+**/
 @:access(vision.algorithms.Laplace)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

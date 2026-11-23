@@ -5,7 +5,13 @@ import tests.support.ExceptionAssertions;
 import utest.Assert;
 import vision.exceptions.MultithreadFailure;
 import vision.helpers.VisionThread;
+#if target.threaded
+import sys.thread.Lock;
+#end
 
+/**
+	Job execution and completion or failure callback behavior.
+**/
 @:access(vision.helpers.VisionThread)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
@@ -42,11 +48,21 @@ class VisionThreadTest extends utest.Test {
 	function test_start__callsOnDone() {
 		var ran = false;
 		var doneCalls = 0;
+		#if target.threaded
+		final notified = new Lock();
+		#end
 		var subject = new VisionThread(() -> ran = true);
-		subject.onDone = () -> doneCalls++;
+		subject.onDone = () -> {
+			doneCalls++;
+			#if target.threaded
+			notified.release();
+			#end
+		};
 
 		subject.start();
-		waitForResolution(subject);
+		#if target.threaded
+		Assert.isTrue(notified.wait(2.0), "The completion callback did not run");
+		#end
 
 		Assert.isTrue(ran);
 		Assert.equals(true, subject.jobDone);
@@ -109,17 +125,30 @@ class VisionThreadTest extends utest.Test {
 	function test_start__routesJobFailure() {
 		var captured:Exception = null;
 		var doneCalls = 0;
+		#if target.threaded
+		final notified = new Lock();
+		#end
 		var subject = new VisionThread(() -> { throw new Exception("job failure"); });
-		subject.onFailed = error -> captured = error;
+		subject.onFailed = error -> {
+			captured = error;
+			#if target.threaded
+			notified.release();
+			#end
+		};
 		subject.onDone = () -> doneCalls++;
 		subject.start();
-		waitForResolution(subject);
+		#if target.threaded
+		Assert.isTrue(notified.wait(2.0), "The failure callback did not run");
+		#end
 		Assert.equals(false, subject.jobDone);
 		Assert.notNull(captured);
 		Assert.equals("job failure", captured.message);
 		Assert.equals(0, doneCalls);
 	}
 
+	/**
+		Waits for a job outcome before checking recorded state and callbacks.
+	**/
 	function waitForResolution(subject:VisionThread):Void {
 		#if sys
 		var attempts = 0;

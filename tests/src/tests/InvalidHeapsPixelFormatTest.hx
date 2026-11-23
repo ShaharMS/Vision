@@ -3,6 +3,9 @@ package tests;
 import tests.support.ExceptionAssertions;
 import vision.exceptions.InvalidHeapsPixelFormat;
 
+/**
+	Reported source format in a Heaps conversion error.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class InvalidHeapsPixelFormatTest extends utest.Test {

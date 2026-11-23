@@ -7,9 +7,13 @@ import vision.ds.Color;
 import vision.ds.Image;
 import tests.support.ExceptionAssertions;
 
+/**
+	Seam removal dimensions, alpha preservation, ties and minimal-energy paths.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class SeamCarvingTest extends utest.Test {
+	/** Shrinks both axes and checks that every output pixel was copied intact from an unchanged source. **/
 	@:visionTestId("vision.Vision.carve#dimensions-source-and-alpha")
 	function test_carve__dimensionsSourceAndAlpha() {
 		var image = fixture(6, 5, 17);
@@ -20,13 +24,14 @@ class SeamCarvingTest extends utest.Test {
 		assertImage(before, image);
 		for (y in 0...result.height) for (x in 0...result.width) {
 			var found = false;
-			for (sy in 0...image.height) for (sx in 0...image.width) {
-				if (result.getPixel(x, y) == image.getPixel(sx, sy)) found = true;
+			for (sourceY in 0...image.height) for (sourceX in 0...image.width) {
+				if (result.getPixel(x, y) == image.getPixel(sourceX, sourceY)) found = true;
 			}
 			Assert.isTrue(found);
 		}
 	}
 
+	/** Edits the result of a same-size operation to detect storage shared with the source. **/
 	@:visionTestId("vision.Vision.carve#no-op-independent")
 	function test_carve__noOpReturnsIndependentCopy() {
 		var image = fixture(3, 2, 9);
@@ -36,6 +41,7 @@ class SeamCarvingTest extends utest.Test {
 		Assert.isTrue(image.getPixel(0, 0) != Color.WHITE);
 	}
 
+	/** Rejects a missing axis or requested growth while preserving the source raster. **/
 	@:visionTestId("vision.Vision.carve#invalid-sizes")
 	function test_carve__rejectsInvalidSizesBeforeMutation() {
 		var image = fixture(3, 2, 9);
@@ -46,6 +52,7 @@ class SeamCarvingTest extends utest.Test {
 		}
 	}
 
+	/** Uses equal RGB energy and distinct alpha to identify the removed seam, then checks sizes down to one pixel. **/
 	@:visionTestId("vision.algorithms.SeamCarving.compute#ties-and-degenerate-axes")
 	function test_compute__tiesAndSinglePixelAxes() {
 		var image = new Image(4, 3);
@@ -59,6 +66,7 @@ class SeamCarvingTest extends utest.Test {
 		Assert.equals(1, SeamCarving.compute(new Image(4, 1), 1, 1).width);
 	}
 
+	/** Uses transposition as a reference for horizontal carving and checks that batching recalculates energy after each seam. **/
 	@:visionTestId("vision.algorithms.SeamCarving.compute#horizontal-and-order")
 	function test_compute__horizontalTransposeParityAndWidthFirstOrder() {
 		var image = fixture(6, 5, 31);
@@ -70,6 +78,7 @@ class SeamCarvingTest extends utest.Test {
 		assertImage(widthFirst, repeated);
 	}
 
+	/** Enumerates all connected seams on a tiny image and compares their minimum cost to the path inferred from the output. **/
 	@:visionTestId("vision.algorithms.SeamCarving.compute#exhaustive-minimum-path")
 	function test_compute__matchesExhaustiveMinimumEnergy() {
 		for (seed in 1...13) {
@@ -78,18 +87,21 @@ class SeamCarvingTest extends utest.Test {
 			var removed = new Array<Int>();
 			var actualCost = 0.;
 			for (y in 0...5) {
-				var missing = -1;
-				var next = 0;
+				var removedColumn = -1;
+				var nextOutputColumn = 0;
 				for (x in 0...4) {
-					if (next < 3 && image.getPixel(x, y) == result.getPixel(next, y)) next++;
-					else missing = x;
+					if (nextOutputColumn < 3 && image.getPixel(x, y) == result.getPixel(nextOutputColumn, y)) nextOutputColumn++;
+					else removedColumn = x;
 				}
-				Assert.equals(3, next);
-				removed.push(missing);
-				if (y > 0) Assert.isTrue(Math.abs(missing - removed[y - 1]) <= 1);
-				actualCost += energy(image, missing, y);
+				Assert.equals(3, nextOutputColumn);
+				removed.push(removedColumn);
+				if (y > 0) Assert.isTrue(Math.abs(removedColumn - removed[y - 1]) <= 1);
+				actualCost += energy(image, removedColumn, y);
 			}
 			var minimum = Math.POSITIVE_INFINITY;
+			/**
+				Enumerates connected seam columns and accumulates their energy.
+			**/
 			function enumerate(row:Int, previous:Int, cost:Float) {
 				if (row == 5) { if (cost < minimum) minimum = cost; return; }
 				for (x in 0...4) if (row == 0 || Math.abs(x - previous) <= 1) enumerate(row + 1, x, cost + energy(image, x, row));
@@ -99,6 +111,9 @@ class SeamCarvingTest extends utest.Test {
 		}
 	}
 
+	/**
+		Computes the reference RGB contrast energy for one pixel.
+	**/
 	static function energy(image:Image, x:Int, y:Int):Float {
 		var left = image.getPixel(x == 0 ? 0 : x - 1, y);
 		var right = image.getPixel(x == image.width - 1 ? x : x + 1, y);
@@ -108,6 +123,9 @@ class SeamCarvingTest extends utest.Test {
 			+ Math.abs(top.red - bottom.red) + Math.abs(top.green - bottom.green) + Math.abs(top.blue - bottom.blue);
 	}
 
+	/**
+		Builds a deterministic image with varying color and alpha.
+	**/
 	static function fixture(width:Int, height:Int, seed:Int):Image {
 		var image = new Image(width, height);
 		for (y in 0...height) for (x in 0...width) {
@@ -117,12 +135,18 @@ class SeamCarvingTest extends utest.Test {
 		return image;
 	}
 
+	/**
+		Swaps the source axes in the reference fixture.
+	**/
 	static function transpose(image:Image):Image {
 		var output = new Image(image.height, image.width);
 		for (y in 0...image.height) for (x in 0...image.width) output.setPixel(y, x, image.getPixel(x, y));
 		return output;
 	}
 
+	/**
+		Compares the dimensions and every pixel of the carved and expected images.
+	**/
 	static function assertImage(expected:Image, actual:Image) {
 		Assert.equals(expected.width, actual.width);
 		Assert.equals(expected.height, actual.height);

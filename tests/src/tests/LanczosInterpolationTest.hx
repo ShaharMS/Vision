@@ -7,6 +7,9 @@ import vision.algorithms.LanczosInterpolation;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Lanczos radius and resampling across representative raster sizes.
+**/
 @:access(vision.algorithms.LanczosInterpolation)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

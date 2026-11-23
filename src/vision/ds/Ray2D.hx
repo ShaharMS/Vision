@@ -4,10 +4,11 @@ import vision.tools.MathTools;
 import vision.ds.Line2D;
 
 /**
-	Represents a 2-dimensional ray on the cartesian coordinate system.
-
-	Internally anchored by a point on the ray and its direction in radians.
-	All other representations are derived from or written back to that pair.
+	Represents a line through a reference point, with its direction stored
+	in radians. Geometry operations use the entire supporting line. The Hough
+	form describes the same line using the angle theta of its normal and the
+	signed distance rho from the origin. A point (x, y) is on the line when
+	x × cos(theta) + y × sin(theta) = rho.
 **/
 class Ray2D {
 
@@ -81,14 +82,14 @@ class Ray2D {
 	}
 
 	/**
-		Constructs a `Ray2D` from the standard Hough polar parameters `rho` and `theta`.
+		Constructs the supporting line from signed normal distance rho and normal angle theta in radians. The closest line point to the origin lies rho units along the normal, and the line direction is a quarter-turn from that normal.
 	**/
 	public static inline function fromPolar(rho:Float, theta:Float):Ray2D {
 		return new Ray2D(new Point2D(Math.cos(theta) * rho, Math.sin(theta) * rho), null, null, theta + Math.PI / 2);
 	}
 
 	/**
-		Clips this ray to the image rectangle and returns the longest bounded segment.
+		Intersects the supporting line with the four sides of the pixel-center rectangle [0, width - 1] × [0, height - 1]. Removes duplicate corner hits and returns the longest segment between remaining intersections. Returns null if fewer than two distinct points are inside.
 	**/
 	public function toLine2D(width:Int, height:Int):Null<Line2D> {
 		if (width <= 0 || height <= 0) return null;
@@ -131,27 +132,27 @@ class Ray2D {
 	}
 
 	/**
-		Gets the point on this `Ray2D` at `(x, y)` when `x` is given.
+		Solves for y at the requested x on the supporting line. If the direction is effectively vertical, returns a copy of the reference point.
 	**/
 	public inline function getPointAtX(x:Float):Point2D {
 		var directionX = Math.cos(radians);
 		if (isNearZero(directionX)) {
 			return new Point2D(point.x, point.y);
 		}
-		var t = (x - point.x) / directionX;
-		return new Point2D(x, point.y + t * Math.sin(radians));
+		var directionScale = (x - point.x) / directionX;
+		return new Point2D(x, point.y + directionScale * Math.sin(radians));
 	}
 
 	/**
-		Gets the point on this `Ray2D` at `(x, y)` when `y` is given.
+		Solves for x at the requested y on the supporting line. For an effectively horizontal direction, returns the reference x with the requested y.
 	**/
 	public inline function getPointAtY(y:Float):Point2D {
 		var directionY = Math.sin(radians);
 		if (isNearZero(directionY)) {
 			return new Point2D(point.x, y);
 		}
-		var t = (y - point.y) / directionY;
-		return new Point2D(point.x + t * Math.cos(radians), y);
+		var directionScale = (y - point.y) / directionY;
+		return new Point2D(point.x + directionScale * Math.cos(radians), y);
 	}
 
 	/**
@@ -167,12 +168,7 @@ class Ray2D {
 	}
 
 	/**
-		Gets the distance between `this` and `ray`.
-
-		If `this` and `ray` intersect, `0` is returned.
-
-		@param ray The second ray to calculate the distance to.
-		@return A `Float` representing the distance. `0` if `this` and `ray` intersect.
+		Returns the supporting-line separation when the stored angles are equal. Different stored angles return zero.
 	**/
 	public function distanceTo(ray:Ray2D):Float {
 		return MathTools.distanceBetweenRays2D(this, ray);
@@ -221,10 +217,16 @@ class Ray2D {
 		return getPointAtY(0).x;
 	}
 
+	/**
+		Tests whether a direction component falls within the clipping tolerance.
+	**/
 	static inline function isNearZero(value:Float):Bool {
 		return Math.abs(value) <= 0.000001;
 	}
 
+	/**
+		Accepts an intersection only if it lies within the pixel-center rectangle and differs from all previous hits by more than the duplicate tolerance along at least one axis.
+	**/
 	static function addIntersection(points:Array<Point2D>, x:Float, y:Float, width:Int, height:Int):Void {
 		if (!isInside(x, y, width, height)) return;
 		for (point in points) {
@@ -235,6 +237,9 @@ class Ray2D {
 		points.push(new Point2D(x, y));
 	}
 
+	/**
+		Checks inclusive bounds of the first and last row and column of pixel centers.
+	**/
 	static inline function isInside(x:Float, y:Float, width:Int, height:Int):Bool {
 		return x >= 0 && x <= width - 1 && y >= 0 && y <= height - 1;
 	}

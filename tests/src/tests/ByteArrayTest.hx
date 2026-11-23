@@ -4,6 +4,9 @@ import tests.support.CollectionAssertions;
 import utest.Assert;
 import vision.ds.ByteArray;
 
+/**
+	Construction, typed byte access, resize, concatenation and unpacking.
+**/
 @:access(vision.ds.ByteArray)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
