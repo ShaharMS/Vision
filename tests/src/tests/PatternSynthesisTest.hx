@@ -5,6 +5,9 @@ import vision.Vision;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Agreement between adjacent learned patch overlaps.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class PatternSynthesisTest extends utest.Test {

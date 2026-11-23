@@ -11,6 +11,9 @@ class ViewRegion {
 	var cachedImage:Null<Image>;
 	public final mask:Null<ByteArray>;
 
+	/**
+		Stores clipped bounds and an optional row-major membership buffer. Null membership selects every pixel within bounds.
+	**/
 	public function new(bounds:Rectangle, mask:Null<ByteArray>) {
 		this.bounds = bounds;
 		this.mask = mask;
@@ -24,6 +27,9 @@ class ViewRegion {
 		return cachedImage;
 	}
 
+	/**
+		Tests clipped bounds and then checks the corresponding membership word when a mask is present.
+	**/
 	public inline function contains(x:Int, y:Int):Bool {
 		final column = x - bounds.x;
 		final row = y - bounds.y;

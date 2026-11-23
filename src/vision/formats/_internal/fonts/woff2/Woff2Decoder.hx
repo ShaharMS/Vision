@@ -7,19 +7,31 @@ import vision.exceptions.FontLoadingError;
 import vision.formats._internal.zip.brotli.decode.Decode;
 import vision.formats._internal.zip.brotli.decode.streams.BrotliOutput;
 
+/**
+	Directory metadata for locating one decoded table and checking its reconstructed size.
+**/
 private typedef Woff2Entry = {
 	final tag:String;
 	final originalLength:Int;
 	final length:Int;
 }
 
+/**
+	One reconstructed point in font design coordinates and its contour flag.
+**/
 private typedef GlyphPoint = {
 	final x:Int;
 	final y:Int;
 	final onCurve:Bool;
 }
 
-/** Reads a single WOFF2 font and reconstructs the tables used by Font. **/
+/**
+	Reconstructs font tables from WOFF 2. The directory describes a single
+	Brotli-compressed stream of concatenated table payloads. Some tables use
+	additional transforms: glyph data is split into substreams, glyph locations
+	are reconstructed from offsets, and horizontal side bearings may be
+	derived from the reconstructed outlines.
+**/
 @:noCompletion
 class Woff2Decoder {
 	static inline var MAX_BYTES = 64 * 1024 * 1024;
@@ -32,6 +44,9 @@ class Woff2Decoder {
 		"Gloc", "Feat", "Sill"
 	];
 
+	/**
+		Validates the directory, decompresses the shared stream to the expected size, slices the decoded tables, and rebuilds supported transformed tables.
+	**/
 	public static function read(source:FontTable):Map<String, FontTable> {
 		final flavor = source.u32(4);
 		if (flavor != 0x00010000 && flavor != 0x4f54544f && flavor != 0x74727565)
@@ -86,6 +101,9 @@ class Woff2Decoder {
 		return tables;
 	}
 
+	/**
+		Reads the separate contour, point, component and instruction streams to rebuild TrueType glyph records and their location offsets.
+	**/
 	static function rebuildGlyphs(tables:Map<String, FontTable>, locaLength:Int):Void {
 		final data = table(tables, "glyf");
 		final flags = data.u16(2);
@@ -162,6 +180,9 @@ class Woff2Decoder {
 		tables.set("loca", asTable(locations));
 	}
 
+	/**
+		Decodes packed point deltas according to their triplet flags and accumulates them into absolute contour coordinates.
+	**/
 	static function readPoints(count:Int, flags:Woff2Reader, glyphs:Woff2Reader):Array<GlyphPoint> {
 		final points:Array<GlyphPoint> = [];
 		var x = 0, y = 0;
@@ -193,29 +214,35 @@ class Woff2Decoder {
 			x += dx;
 			y += dy;
 			if (x < -32768 || x > 32767 || y < -32768 || y > 32767)
-				throw invalid("WOFF2 glyph coordinate is out of range.");
+				throw invalid("WOFF2 glyph coordinate is destination of range.");
 			points.push({x: x, y: y, onCurve: (raw & 128) == 0});
 		}
 		return points;
 	}
 
-	static function writeComposite(out:BytesOutput, components:Woff2Reader, glyphs:Woff2Reader, instructions:Woff2Reader, glyphCount:Int):Void {
+	/**
+		Copies component records to the reconstructed glyph and restores its instructions when required.
+	**/
+	static function writeComposite(destination:BytesOutput, components:Woff2Reader, glyphs:Woff2Reader, instructions:Woff2Reader, glyphCount:Int):Void {
 		var flags:Int;
 		var hasInstructions = false;
 		do {
 			flags = components.u16();
 			final id = components.u16();
 			if (id >= glyphCount) throw invalid("Invalid WOFF2 composite glyph index.");
-			out.writeUInt16(flags);
-			out.writeUInt16(id);
+			destination.writeUInt16(flags);
+			destination.writeUInt16(id);
 			final arguments = (flags & 1) != 0 ? 4 : 2;
 			final scale = (flags & 8) != 0 ? 2 : (flags & 64) != 0 ? 4 : (flags & 128) != 0 ? 8 : 0;
-			out.write(components.take(arguments + scale).toBytes());
+			destination.write(components.take(arguments + scale).toBytes());
 			hasInstructions = hasInstructions || (flags & 256) != 0;
 		} while ((flags & 32) != 0);
-		if (hasInstructions) writeInstructions(out, glyphs, instructions);
+		if (hasInstructions) writeInstructions(destination, glyphs, instructions);
 	}
 
+	/**
+		Rebuilds horizontal advances and side bearings. Derives bearings omitted by the transform from the glyph’s left bound.
+	**/
 	static function rebuildMetrics(tables:Map<String, FontTable>, originalLength:Int):Void {
 		final glyphCount = table(tables, "maxp").u16(4);
 		final metricCount = table(tables, "hhea").u16(34);
@@ -229,24 +256,27 @@ class Woff2Decoder {
 		final glyphs = table(tables, "glyf");
 		final format = head.i16(50);
 		if (format != 0 && format != 1) throw invalid("Invalid WOFF2 glyph location format.");
-		final out = output();
+		final destination = output();
 		for (id in 0...glyphCount) {
 			final proportional = id < metricCount;
-			if (proportional) out.writeUInt16(advances[id]);
+			if (proportional) destination.writeUInt16(advances[id]);
 			final hasBearing = (flags & (proportional ? 1 : 2)) == 0;
 			if (hasBearing) {
-				out.writeInt16(metrics.i16());
+				destination.writeInt16(metrics.i16());
 			} else {
 				final start = format == 0 ? locations.u16(id * 2) * 2 : locations.u32(id * 4);
 				final end = format == 0 ? locations.u16((id + 1) * 2) * 2 : locations.u32((id + 1) * 4);
-				out.writeInt16(start == end ? 0 : glyphs.slice(start, end - start).i16(2));
+				destination.writeInt16(start == end ? 0 : glyphs.slice(start, end - start).i16(2));
 			}
 		}
 		metrics.finish();
-		tables.set("hmtx", asTable(out));
+		tables.set("hmtx", asTable(destination));
 	}
 
-	static function writeBounds(out:BytesOutput, points:Array<GlyphPoint>):Void {
+	/**
+		Computes and writes minimum and maximum glyph coordinates.
+	**/
+	static function writeBounds(destination:BytesOutput, points:Array<GlyphPoint>):Void {
 		var minX = points[0].x, maxX = minX, minY = points[0].y, maxY = minY;
 		for (point in points) {
 			if (point.x < minX) minX = point.x;
@@ -254,87 +284,135 @@ class Woff2Decoder {
 			if (point.y < minY) minY = point.y;
 			if (point.y > maxY) maxY = point.y;
 		}
-		for (value in [minX, minY, maxX, maxY]) out.writeInt16(value);
+		for (value in [minX, minY, maxX, maxY]) destination.writeInt16(value);
 	}
 
-	static inline function writeDelta(out:BytesOutput, delta:Int):Void {
-		if (delta < -32768 || delta > 32767) throw invalid("WOFF2 glyph delta is out of range.");
-		out.writeInt16(delta);
+	/**
+		Writes a signed TrueType coordinate delta in big-endian order.
+	**/
+	static inline function writeDelta(destination:BytesOutput, delta:Int):Void {
+		if (delta < -32768 || delta > 32767) throw invalid("WOFF2 glyph delta is destination of range.");
+		destination.writeInt16(delta);
 	}
 
-	static function writeInstructions(out:BytesOutput, glyphs:Woff2Reader, instructions:Woff2Reader):Void {
+	/**
+		Reads the instruction count and copies the matching bytecode from the instruction stream.
+	**/
+	static function writeInstructions(destination:BytesOutput, glyphs:Woff2Reader, instructions:Woff2Reader):Void {
 		final size = glyphs.uint255();
-		out.writeUInt16(size);
-		out.write(instructions.take(size).toBytes());
+		destination.writeUInt16(size);
+		destination.write(instructions.take(size).toBytes());
 	}
 
+	/**
+		Applies the sign encoded in a triplet flag.
+	**/
 	static inline function signed(flag:Int, value:Int):Int {
 		return (flag & 1) != 0 ? value : -value;
 	}
 
+	/**
+		Tests the bit assigned to a glyph index in a WOFF 2 bitmap.
+	**/
 	static inline function hasBit(bitmap:FontTable, index:Int):Bool {
 		return (bitmap.u8(index >> 3) & (128 >> (index & 7))) != 0;
 	}
 
+	/**
+		Creates a big-endian byte stream for reconstructing font tables.
+	**/
 	static function output():BytesOutput {
-		final out = new BytesOutput();
-		out.bigEndian = true;
-		return out;
+		final destination = new BytesOutput();
+		destination.bigEndian = true;
+		return destination;
 	}
 
-	static function asTable(out:BytesOutput):FontTable {
-		final bytes = out.getBytes();
+	/**
+		Wraps the completed reconstruction bytes as a font table.
+	**/
+	static function asTable(destination:BytesOutput):FontTable {
+		final bytes = destination.getBytes();
 		return new FontTable(bytes, 0, bytes.length);
 	}
 
+	/**
+		Returns a required table or raises a WOFF 2 loading error.
+	**/
 	static function table(tables:Map<String, FontTable>, tag:String):FontTable {
 		final result = tables.get(tag);
 		if (result == null) throw invalid('Missing "$tag" table.');
 		return result;
 	}
 
+	/**
+		Creates a loading error with the WOFF 2 format label.
+	**/
 	static inline function invalid(message:String):FontLoadingError {
 		return new FontLoadingError("WOFF2", message);
 	}
 }
 
+/**
+	Sequential reader over a bounded font table, with compact WOFF 2 integer encodings.
+**/
 private class Woff2Reader {
 	final data:FontTable;
 	var position:Int;
 
+	/**
+		Starts a sequential read at the supplied offset in a font table.
+	**/
 	public function new(data:FontTable, position:Int = 0) {
 		this.data = data;
 		this.position = position;
 	}
 
+	/**
+		Reads an unsigned byte and advances one byte.
+	**/
 	public function u8():Int {
 		return data.u8(position++);
 	}
 
+	/**
+		Reads a big-endian unsigned 16-bit value and advances two bytes.
+	**/
 	public function u16():Int {
 		final value = data.u16(position);
 		position += 2;
 		return value;
 	}
 
+	/**
+		Reads a big-endian signed 16-bit value and advances two bytes.
+	**/
 	public function i16():Int {
 		final value = data.i16(position);
 		position += 2;
 		return value;
 	}
 
+	/**
+		Reads a four-byte table tag and advances past it.
+	**/
 	public function tag():String {
 		final value = data.tag(position);
 		position += 4;
 		return value;
 	}
 
+	/**
+		Returns a bounded slice of the requested length and advances past it.
+	**/
 	public function take(length:Int):FontTable {
 		final result = data.slice(position, length);
 		position += length;
 		return result;
 	}
 
+	/**
+		Reads a 255UInt16 value. Smaller values use one byte, and special lead bytes extend the range.
+	**/
 	public function uint255():Int {
 		return switch u8() {
 			case 253: u16();
@@ -344,6 +422,9 @@ private class Woff2Reader {
 		}
 	}
 
+	/**
+		Accumulates groups of seven value bits until a byte clears its continuation bit. Rejects unsupported lengths and overflow.
+	**/
 	public function base128():Int {
 		var value = 0;
 		for (i in 0...5) {
@@ -356,6 +437,9 @@ private class Woff2Reader {
 		throw new FontLoadingError("WOFF2", "Invalid table size encoding.");
 	}
 
+	/**
+		Raises a loading error if any bytes remain in the substream.
+	**/
 	public function finish():Void {
 		if (position != data.length) throw new FontLoadingError("WOFF2", "Unexpected data at the end of a glyph stream.");
 	}

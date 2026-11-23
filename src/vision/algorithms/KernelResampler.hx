@@ -6,7 +6,16 @@ import vision.ds.Color;
 import vision.ds.Image;
 using vision.tools.MathTools;
 
+/**
+	Shared resize implementation for filters whose weights separate into two axes.
+	A one-dimensional kernel maps distance to a weight. Multiply the horizontal and
+	vertical weights at each neighbor, sum the weighted channels, then divide by the
+	sum of weights to preserve constant colors.
+**/
 class KernelResampler {
+	/**
+		Creates a new raster at the requested dimensions. Kernel radius determines how many source samples are considered on each side, and kernel evaluates their weights by distance.
+	**/
 	public static function resize(image:Image, width:Int, height:Int, kernelRadius:Int, kernel:Float->Float):Image {
 		final resized = new Image(width, height);
 		final xMultiplier = image.width / width - 1 / width;
@@ -18,6 +27,12 @@ class KernelResampler {
 		return resized;
 	}
 
+	/**
+		Evaluates the Mitchell–Netravali family of cubic reconstruction kernels.
+		The two shape parameters B and C tune the blur and sharpness tradeoff. One
+		polynomial applies within one pixel, another from one to two pixels, and
+		the weight is zero at distances of two pixels or more.
+	**/
 	public static function cubicKernel(t:Float, b:Float, c:Float):Float {
 		var x = Math.abs(t);
 		if (x < 1) {
@@ -28,6 +43,11 @@ class KernelResampler {
 		return 0;
 	}
 
+	/**
+		Reconstructs the source color at a fractional coordinate. Reads beyond the
+		image repeat edge pixels, and a zero total weight falls back to the base pixel.
+		For wider kernels, an exact in-bounds pixel location uses that pixel directly.
+	**/
 	static function sample(image:Image, x:Float, y:Float, kernelRadius:Int, kernel:Float->Float):Color {
 		if (kernelRadius > 1) {
 			final roundedX = Math.round(x);
@@ -49,38 +69,38 @@ class KernelResampler {
 		final startY = baseY - kernelRadius + 1;
 		final endY = baseY + kernelRadius;
 
-		var sumR = 0.0;
-		var sumG = 0.0;
-		var sumB = 0.0;
-		var sumA = 0.0;
-		var sumW = 0.0;
+		var weightedRed = 0.0;
+		var weightedGreen = 0.0;
+		var weightedBlue = 0.0;
+		var weightedAlpha = 0.0;
+		var totalWeight = 0.0;
 
-		for (ix in startX...endX + 1) {
-			final wx = kernel(x - ix);
-			if (wx == 0) continue;
-			for (iy in startY...endY + 1) {
-				final wy = kernel(y - iy);
-				if (wy == 0) continue;
-				final weight = wx * wy;
+		for (sampleX in startX...endX + 1) {
+			final horizontalWeight = kernel(x - sampleX);
+			if (horizontalWeight == 0) continue;
+			for (sampleY in startY...endY + 1) {
+				final verticalWeight = kernel(y - sampleY);
+				if (verticalWeight == 0) continue;
+				final weight = horizontalWeight * verticalWeight;
 				if (weight == 0) continue;
-				final color = image.getSafePixel(ix, iy);
-				sumR += color.red * weight;
-				sumG += color.green * weight;
-				sumB += color.blue * weight;
-				sumA += color.alpha * weight;
-				sumW += weight;
+				final color = image.getSafePixel(sampleX, sampleY);
+				weightedRed += color.red * weight;
+				weightedGreen += color.green * weight;
+				weightedBlue += color.blue * weight;
+				weightedAlpha += color.alpha * weight;
+				totalWeight += weight;
 			}
 		}
 
-		if (sumW == 0) {
+		if (totalWeight == 0) {
 			return image.getSafePixel(baseX, baseY);
 		}
 
 		return Color.fromRGBA(
-			Std.int((sumR / sumW).boundFloat(0, 255)),
-			Std.int((sumG / sumW).boundFloat(0, 255)),
-			Std.int((sumB / sumW).boundFloat(0, 255)),
-			Std.int((sumA / sumW).boundFloat(0, 255))
+			Std.int((weightedRed / totalWeight).boundFloat(0, 255)),
+			Std.int((weightedGreen / totalWeight).boundFloat(0, 255)),
+			Std.int((weightedBlue / totalWeight).boundFloat(0, 255)),
+			Std.int((weightedAlpha / totalWeight).boundFloat(0, 255))
 		);
 	}
 }

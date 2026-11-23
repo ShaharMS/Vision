@@ -17,9 +17,12 @@ class WebGLScreen implements CanvasScreenRenderer {
 	final pixels = new BrowserPixels();
 	final attached = new Array<ImageBackend>();
 
-	public function new(canvas:CanvasElement, gl:WebGL2RenderingContext) {
+	/**
+		Wraps the canvas and its WebGL 2 context with a renderer.
+	**/
+	public function new(canvas:CanvasElement, graphicsContext:WebGL2RenderingContext) {
 		this.canvas = canvas;
-		gpu = new WebGlRenderer(gl);
+		gpu = new WebGlRenderer(graphicsContext);
 	}
 
 	/**
@@ -51,6 +54,9 @@ class WebGLScreen implements CanvasScreenRenderer {
 		if (owns(storage)) storage.releaseDeviceStorage();
 	}
 
+	/**
+		Tests whether the image storage is a texture owned by this renderer’s context.
+	**/
 	function owns(storage:ImageBackend):Bool {
 		return storage.deviceStorage is WebGLImageBackend && (cast storage.deviceStorage : WebGLImageBackend).owner == gpu;
 	}
@@ -66,6 +72,9 @@ class WebGLScreen implements CanvasScreenRenderer {
 		else draw(Vision.invert(image.clone()), x, y);
 	}
 
+	/**
+		Presents a synchronized texture when this renderer owns it. Otherwise converts the source to RGBA and submits the CPU-backed data.
+	**/
 	function drawPixels(image:Image, x:Int, y:Int, invert:Bool):Void {
 		final width = image.width;
 		final height = image.height;
@@ -80,8 +89,14 @@ class WebGLScreen implements CanvasScreenRenderer {
 		gpu.draw(pixels.rgba, width, height, changed, x, y, canvas.width, canvas.height, invert);
 	}
 
+	/**
+		Clears the GPU drawing buffer with the supplied color.
+	**/
 	public function clear(color:Color):Void gpu.clear(color);
 
+	/**
+		Materializes pixels for the images attached to this renderer, then releases the rendering resources.
+	**/
 	public function dispose():Void {
 		for (storage in attached.copy()) {
 			if (owns(storage)) storage.releaseDeviceStorage();

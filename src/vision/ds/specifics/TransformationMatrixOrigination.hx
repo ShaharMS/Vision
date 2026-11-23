@@ -1,5 +1,8 @@
 package vision.ds.specifics;
 
+/**
+	Selects the point of the image extent around which an image transformation is applied.
+**/
 enum abstract TransformationMatrixOrigination(Int) {
 	/**
 		Transformation origin is offset to:  

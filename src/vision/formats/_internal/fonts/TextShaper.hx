@@ -4,6 +4,9 @@ import haxe.iterators.StringIteratorUnicode;
 import haxe.ds.IntMap;
 import vision.formats._internal.fonts.FontData.FontLigature;
 
+/**
+	A glyph ID with the script, direction and component information needed by positioning.
+**/
 typedef ShapedGlyph = {
 	final id:Int;
 	final script:String;
@@ -11,6 +14,9 @@ typedef ShapedGlyph = {
 	final component:Int;
 }
 
+/**
+	Consecutive code points that share a script and resolved directional level.
+**/
 private typedef TextRun = {
 	final codes:Array<Int>;
 	final level:Int;
@@ -18,8 +24,11 @@ private typedef TextRun = {
 }
 
 /**
-	Resolves glyphs and visual run order for the portable renderer. Arabic
-	joining falls back to Unicode presentation forms supported by the font.
+	Maps Unicode text to glyphs for portable horizontal text drawing.
+	Group characters by script and direction, apply each script’s substitutions,
+	then arrange runs and glyphs in display order. A second pass applies
+	positioning rules such as mark attachment. The direction logic handles the
+	supported runs using local context and a paragraph direction.
 **/
 @:noCompletion
 class TextShaper {
@@ -63,18 +72,24 @@ class TextShaper {
 		0x064a => [0xfef1, 0xfef2, 0xfef3, 0xfef4],
 	];
 
+	/**
+		Returns only the glyph IDs produced by the shaping pipeline.
+	**/
 	public static function shape(line:String, font:FontData, rightToLeft:Bool, useLigatures:Bool):Array<Int> {
 		return [for (glyph in shapeGlyphs(line, font, rightToLeft, useLigatures)) glyph.id];
 	}
 
+	/**
+		Classifies code points, resolves neutral directions from surrounding text, groups script runs, and applies the supported shaping rules. Returns glyphs in drawing order.
+	**/
 	public static function shapeGlyphs(line:String, font:FontData, rightToLeft:Bool, useLigatures:Bool):Array<ShapedGlyph> {
 		final codes = [for (code in new StringIteratorUnicode(line)) code];
 		final directions = [for (code in codes) direction(code)];
 		final base = rightToLeft ? 1 : 0;
 		var strong = base;
-		final context = [for (dir in directions) {
-			if (dir == 0 || dir == 1) strong = dir;
-			dir == 2 ? strong : dir;
+		final context = [for (directionClass in directions) {
+			if (directionClass == 0 || directionClass == 1) strong = directionClass;
+			directionClass == 2 ? strong : directionClass;
 		}];
 		var previous = base;
 		var i = 0;
@@ -139,6 +154,9 @@ class TextShaper {
 		return result;
 	}
 
+	/**
+		Positions runs sharing a script and direction with the font’s OpenType positioning engine. Uses default advances and zero offsets when no engine is available.
+	**/
 	public static function positionGlyphs(glyphs:Array<ShapedGlyph>, font:FontData):Array<OpenTypePositioning.GlyphPlacement> {
 		final result = [];
 		var start = 0;
@@ -156,6 +174,9 @@ class TextShaper {
 		return result;
 	}
 
+	/**
+		Classifies a code point by supported script ranges. An empty result can inherit script from nearby text.
+	**/
 	static function scriptFor(code:Int):String {
 		if (isArabic(code)) return "arab";
 		if ((code >= 0x0700 && code <= 0x074f) || (code >= 0x0860 && code <= 0x086f)) return "syrc";
@@ -168,6 +189,9 @@ class TextShaper {
 		return "";
 	}
 
+	/**
+		Maps a run to glyphs and applies script composition and substitutions where available.
+	**/
 	static function defaultGlyphs(run:TextRun, font:FontData, useLigatures:Bool, rtl:Bool):Array<ShapedGlyph> {
 		final codes = run.script == "hang" ? ScriptComposition.hangul(run.codes, font) : run.codes;
 		if (run.script == "hebr") ArabicJoining.reorderHebrewMarks(codes);
@@ -183,12 +207,18 @@ class TextShaper {
 		return [for (id in mapped) if (id >= 0) {id: id, script: run.script, rtl: rtl, component: -1}];
 	}
 
+	/**
+		Checks the Arabic code point ranges recognized by the direction logic.
+	**/
 	static inline function isArabic(code:Int):Bool {
 		return (code >= 0x0600 && code <= 0x06ff) || (code >= 0x0750 && code <= 0x077f)
 			|| (code >= 0x0870 && code <= 0x08ff) || (code >= 0xfb50 && code <= 0xfdff)
 			|| (code >= 0xfe70 && code <= 0xfefc);
 	}
 
+	/**
+		Classifies a code point for directional resolution, including digits and neutral characters.
+	**/
 	static function direction(code:Int):Int {
 		if ((code >= 0x30 && code <= 0x39) || (code >= 0x0660 && code <= 0x0669) || (code >= 0x06f0 && code <= 0x06f9))
 			return 2;
@@ -198,10 +228,16 @@ class TextShaper {
 		return -1;
 	}
 
+	/**
+		Maps a Unicode code point to its font glyph ID.
+	**/
 	static inline function mapGlyph(code:Int, font:FontData):Int {
 		return code == 0x200c || code == 0x200d ? -1 : font.glyph(code);
 	}
 
+	/**
+		Shapes joining scripts by finding adjacent nontransparent characters and choosing isolated, initial, medial or final forms before matching ligatures.
+	**/
 	static function joiningGlyphs(codes:Array<Int>, font:FontData, useLigatures:Bool, script:String):Array<ShapedGlyph> {
 		if (script == "arab") ArabicJoining.reorderMarks(codes);
 		final substitutions = font.substitutionsFor(script);
@@ -254,6 +290,9 @@ class TextShaper {
 		return [for (i in 0...glyphs.length) if (glyphs[i] >= 0) {id: glyphs[i], script: script, rtl: true, component: components[i]}];
 	}
 
+	/**
+		Looks up the connected or isolated lam–alef fallback glyph for the given alef.
+	**/
 	static function lamAlef(font:FontData, alef:Int, joinsPrevious:Bool):Int {
 		final pair = switch alef {
 			case 0x0622: 0xfef5;
@@ -265,6 +304,9 @@ class TextShaper {
 		return font.glyph(pair + (joinsPrevious ? 1 : 0));
 	}
 
+	/**
+		Walks in the requested direction past transparent marks to find the next joining participant.
+	**/
 	static function joiningNeighbor(types:Array<Int>, index:Int, step:Int):Int {
 		var i = index + step;
 		while (i >= 0 && i < types.length) {
@@ -274,6 +316,9 @@ class TextShaper {
 		return 0;
 	}
 
+	/**
+		Finds a ligature rule whose following glyph IDs match at the given position.
+	**/
 	static function matchingLigature(glyphs:Array<Int>, index:Int, lookup:IntMap<Array<FontLigature>>):Null<FontLigature> {
 		final rules = lookup.get(glyphs[index]);
 		if (rules == null) return null;
@@ -291,6 +336,9 @@ class TextShaper {
 		return null;
 	}
 
+	/**
+		Applies matching ligature sequences and emits the replacement glyphs.
+	**/
 	static function substitute(glyphs:Array<Int>, lookup:IntMap<Array<FontLigature>>):Array<Int> {
 		final result = [];
 		var i = 0;

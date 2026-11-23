@@ -20,6 +20,7 @@ import vision.native.ImageBackend;
 **/
 @:noCompletion class FromBytes {
 
+    /** Creates the conversion entry point exposed by ImageIO. **/
     public function new() {}
 
     /** Reads a Vision image, including legacy headers. **/
@@ -36,7 +37,7 @@ import vision.native.ImageBackend;
         @param bytes The image's bytes 
         @throws ImageLoadingFailed if the loaded image is not a PNG
         @throws ImageLoadingFailed if the PNG has incorrect header data
-        @throws LibraryRequired if used without installing & including `format`
+        @throws LibraryRequired On targets without a browser decoder when `format` is unavailable
         @return the loaded image
     **/
     public function png(bytes:ByteArray):Image {
@@ -55,7 +56,7 @@ import vision.native.ImageBackend;
         @param bytes The image's bytes 
         @throws ImageLoadingFailed if the loaded image is not a BMP
         @throws ImageLoadingFailed if the BMP has incorrect header data, and reports it has more bytes than it should.
-        @throws LibraryRequired if used without installing & including `format` 
+        @throws LibraryRequired On targets without a browser decoder when `format` is unavailable
         @return the loaded image
     **/
     public function bmp(bytes:ByteArray):Image {

@@ -9,9 +9,18 @@ import vision.exceptions.ClusteringError;
 using vision.tools.MathTools;
 using vision.tools.ArrayTools;
 
+/**
+	Partitions values by alternating assignment and averaging. Start with
+	random distinct centers. Assign each value to the nearest center, recompute
+	centers from their assigned values, and repeat until movement is within the
+	convergence tolerance. A center with no members retains its previous value.
+**/
 class KMeans {
 	static inline var MAX_ITERATIONS:Int = 1000;
 
+	/**
+		Groups values with the supplied distance and averaging functions. The averaging function receives nonempty groups. Stops when every center moves by at most 0.01, or at the iteration limit.
+	**/
 	public static function generateClustersUsingConvergence<T>(values:Array<T>, clusterAmount:Int, distanceFunction:(T, T) -> Float, averageFunction:Array<T>->T):Array<Array<T>> {
 		if (values.length == 0) {
 			#if vision_quiet
@@ -82,6 +91,9 @@ class KMeans {
 		return clusters;
 	}
 
+	/**
+		Clusters distinct source colors and returns each group with its centroid. Repeated image pixels of the same color do not increase its weight.
+	**/
 	public static function getImageColorClusters(image:Image, clusterAmount:Int = 16):Array<ColorCluster> {
         var imageColors = image.toArray().distinct();
 		if (imageColors.length == 0) {
@@ -142,6 +154,9 @@ class KMeans {
 		return clusters;
     }
 
+	/**
+		Returns up to amount random values. With distinct disabled, sampling allows repetitions. With distinct enabled, duplicate encounters can remove entries from the supplied array.
+	**/
 	public static function pickElementsAtRandom<T>(values:Array<T>, amount:Int, distinct:Bool = false):Array<T> {
 		if (values.length == 0) return [];
 
@@ -150,8 +165,8 @@ class KMeans {
 
 		var result:Array<T> = [];
 		while (result.length < amount && values.length != 0) {
-			var idx = Std.int(Math.random() * values.length);
-			var value = values[idx];
+			var sampleIndex = Std.int(Math.random() * values.length);
+			var value = values[sampleIndex];
 			if (result.contains(value)) {
 				values.remove(value);
 				continue;

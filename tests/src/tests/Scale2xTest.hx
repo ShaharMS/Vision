@@ -5,6 +5,9 @@ import vision.Vision;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Pixel-art enlargement, edge continuity and preservation of color junctions.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class Scale2xTest extends utest.Test {

@@ -5,6 +5,9 @@ import utest.Assert;
 import vision.formats.ImageIO;
 import vision.formats.to.To;
 
+/**
+	Stable export accessors and delegation to image format conversions.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ToTest extends utest.Test {

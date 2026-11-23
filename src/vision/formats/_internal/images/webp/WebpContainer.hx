@@ -7,6 +7,9 @@ import vision.exceptions.ImageLoadingFailed;
 /** RIFF framing shared by still and animated WebP images. **/
 @:noCompletion
 class WebpContainer {
+	/**
+		Validates the RIFF size and WebP signature, then visits each bounded chunk.
+	**/
 	public static function read(bytes:ByteArray, visit:(String, Int, Int)->Void):Void {
 		if (bytes.length < 12 || bytes.getString(0, 4) != "RIFF" || bytes.getString(8, 4) != "WEBP")
 			throw invalid("Invalid WebP container.");
@@ -15,6 +18,9 @@ class WebpContainer {
 		chunks(bytes, 12, size + 8, visit);
 	}
 
+	/**
+		Walks chunk headers up to the supplied exclusive end. Passes the chunk tag, payload offset and payload length to visit and skips its padding byte when needed.
+	**/
 	public static function chunks(bytes:ByteArray, offset:Int, end:Int, visit:(String, Int, Int)->Void):Void {
 		while (offset < end) {
 			if (end - offset < 8) throw invalid("Truncated WebP chunk.");
@@ -28,6 +34,9 @@ class WebpContainer {
 		}
 	}
 
+	/**
+		Wraps an already encoded list of chunks in a RIFF WebP container.
+	**/
 	public static function write(payload:ByteArray):ByteArray {
 		final output = new BytesOutput();
 		output.writeString("RIFF");
@@ -37,6 +46,9 @@ class WebpContainer {
 		return output.getBytes();
 	}
 
+	/**
+		Writes a chunk tag and little-endian length, then writes the payload plus padding for odd lengths.
+	**/
 	public static function chunk(output:BytesOutput, tag:String, payload:ByteArray):Void {
 		output.writeString(tag);
 		output.writeInt32(payload.length);
@@ -44,5 +56,8 @@ class WebpContainer {
 		if ((payload.length & 1) != 0) output.writeByte(0);
 	}
 
+	/**
+		Constructs the common WebP decoding error.
+	**/
 	public static inline function invalid(reason:String):ImageLoadingFailed return new ImageLoadingFailed(WEBP, reason);
 }

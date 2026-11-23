@@ -8,6 +8,9 @@ import vision.algorithms.RobertsCross;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Diagonal contrast responses across representative raster patterns.
+**/
 @:access(vision.algorithms.RobertsCross)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

@@ -17,10 +17,13 @@ class BrotliOutput {
 	/** Bytes written so far. **/
 	public var total(default, null):Int = 0;
 
-	var __chunks:Array<Bytes> = [];
-	var __current:Bytes = null;
-	var __used:Int = 0;
+	var chunks:Array<Bytes> = [];
+	var currentChunk:Bytes = null;
+	var usedInChunk:Int = 0;
 
+	/**
+		Starts an empty output sink. A positive limit caps decoded bytes. Zero or a negative value allows unlimited output.
+	**/
 	public function new(limit:Int) {
 		this.limit = limit > 0 ? limit : 0;
 	}
@@ -39,8 +42,8 @@ class BrotliOutput {
 		}
 
 		while (count > 0) {
-			if (__current == null || __used == __current.length) {
-				// The rest of this write at least (a ring buffer's worth
+			if (currentChunk == null || usedInChunk == currentChunk.length) {
+				// The rest of this write destinationOffset least (a ring buffer's worth
 				// arrives in one), and otherwise a chunk growing with the
 				// output from 4 KB to 1 MB, never past what the limit allows.
 				var size:Int = total < 4096 ? 4096 : (total > 1 << 20 ? 1 << 20 : total);
@@ -50,33 +53,33 @@ class BrotliOutput {
 				if (limit > 0 && size > limit - total) {
 					size = limit - total;
 				}
-				__current = Bytes.alloc(size);
-				__chunks.push(__current);
-				__used = 0;
+				currentChunk = Bytes.alloc(size);
+				chunks.push(currentChunk);
+				usedInChunk = 0;
 			}
-			var room:Int = __current.length - __used;
-			var n:Int = count < room ? count : room;
-			__current.blit(__used, buffer, offset, n);
-			__used += n;
-			offset += n;
-			count -= n;
-			total += n;
+			var room:Int = currentChunk.length - usedInChunk;
+			var bytesToCopy:Int = count < room ? count : room;
+			currentChunk.blit(usedInChunk, buffer, offset, bytesToCopy);
+			usedInChunk += bytesToCopy;
+			offset += bytesToCopy;
+			count -= bytesToCopy;
+			total += bytesToCopy;
 		}
 	}
 
 	/** Everything written, as one `Bytes`. **/
 	public function getBytes():Bytes {
-		if (__chunks.length == 1 && __used == __current.length) {
-			return __current;
+		if (chunks.length == 1 && usedInChunk == currentChunk.length) {
+			return currentChunk;
 		}
-		var out:Bytes = Bytes.alloc(total);
-		var at:Int = 0;
-		for (chunk in __chunks) {
-			var n:Int = total - at < chunk.length ? total - at : chunk.length;
-			out.blit(at, chunk, 0, n);
-			at += n;
+		var output:Bytes = Bytes.alloc(total);
+		var destinationOffset:Int = 0;
+		for (chunk in chunks) {
+			var bytesToCopy:Int = total - destinationOffset < chunk.length ? total - destinationOffset : chunk.length;
+			output.blit(destinationOffset, chunk, 0, bytesToCopy);
+			destinationOffset += bytesToCopy;
 		}
-		return out;
+		return output;
 	}
 
 	/** What a decode that would pass `limit` throws. **/

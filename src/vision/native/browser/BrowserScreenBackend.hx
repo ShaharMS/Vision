@@ -16,10 +16,16 @@ class BrowserScreenBackend implements ScreenDriver {
 	var x:Int;
 	var y:Int;
 
+	/**
+		Checks that a browser document and body exist before creating a canvas.
+	**/
 	public static function isAvailable():Bool {
 		return Syntax.code("typeof document !== 'undefined'") && Browser.document.body != null;
 	}
 
+	/**
+		Creates and appends an absolutely positioned canvas, selects its renderer, and clears the initial frame to black.
+	**/
 	public function new(x:Int, y:Int, width:Int, height:Int, options:ScreenOptions) {
 		final canvas = Browser.document.createCanvasElement();
 		canvas.width = width;
@@ -32,6 +38,9 @@ class BrowserScreenBackend implements ScreenDriver {
 		Browser.document.body.appendChild(canvas);
 	}
 
+	/**
+		Updates size and page placement. A raster resize captures the old frame, clears to black and redraws its overlapping contents.
+	**/
 	public function setBounds(x:Int, y:Int, width:Int, height:Int):Void {
 		final canvas = renderer.canvas;
 		if (width != canvas.width || height != canvas.height) {
@@ -49,9 +58,21 @@ class BrowserScreenBackend implements ScreenDriver {
 		canvas.style.height = height + "px";
 	}
 
+	/**
+		Clears the raster through the selected browser renderer.
+	**/
 	public function clear(color:Color):Void renderer.clear(color);
+	/**
+		Draws a source at a canvas-pixel offset.
+	**/
 	public function draw(image:Image, x:Int, y:Int):Void renderer.draw(image, x, y);
+	/**
+		Draws an inverted source at a canvas-pixel offset.
+	**/
 	public function drawInverted(image:Image, x:Int, y:Int):Void renderer.drawInverted(image, x, y);
+	/**
+		Maps show and minimize to canvas visibility, and maximize to a viewport-sized CSS box. The logical raster size stays fixed. Fullscreen is unsupported.
+	**/
 	public function setWindowMode(mode:ScreenWindowMode):Bool {
 		if (mode == Fullscreen) return false;
 		final canvas = renderer.canvas;
@@ -71,9 +92,18 @@ class BrowserScreenBackend implements ScreenDriver {
 		return true;
 	}
 
+	/**
+		Returns true because browser events are dispatched externally to this backend.
+	**/
 	public function processEvents():Bool return true;
+	/**
+		Reports a browser presentation surface rather than a native system window.
+	**/
 	public function hasWindow():Bool return true;
 
+	/**
+		Reads the canvas into an Image. For WebGL, first copies the canvas into a temporary Canvas 2D surface.
+	**/
 	public function capture():Image {
 		if (!renderer.usesWebGl) return Image.fromJsCanvas(renderer.canvas);
 		final copy = Browser.document.createCanvasElement();
@@ -85,6 +115,9 @@ class BrowserScreenBackend implements ScreenDriver {
 
 
 
+	/**
+		Disposes the renderer and removes its canvas from the document.
+	**/
 	public function dispose():Void {
 		renderer.dispose();
 		renderer.canvas.remove();

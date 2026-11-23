@@ -6,10 +6,19 @@ import vision.ds.Image;
 import vision.native.portable.CpuImage;
 import vision.exceptions.TextureSynthesisError;
 
-/** Synthesizes textures from local pattern frequencies using Metropolis sampling. **/
+/**
+	Builds a new texture by favoring local patches seen in a sample image.
+	The output is iteratively updated by proposing replacement colors and
+	measuring how the proposal changes nearby pattern scores. Metropolis sampling
+	can accept a worse score, with temperature controlling how often that happens.
+	This lets the search move away from a locally good arrangement.
+**/
 class TextureSynthesis {
 	static final unseenLogWeight = Math.log(0.1);
 
+	/**
+		Generates an output of the requested size using square pattern statistics. Iterations controls the number of update sweeps, and temperature controls tolerance for lower-scoring proposals.
+	**/
 	public static function synthesize(sample:Image, width:Int, height:Int, patternSize:Int = 3, iterations:Int = 20, temperature:Float = 1):Image {
 		if (patternSize < 1 || patternSize > sample.width || patternSize > sample.height || patternSize > width || patternSize > height
 			|| iterations < 1 || !Math.isFinite(temperature) || temperature <= 0)
@@ -63,9 +72,9 @@ class TextureSynthesis {
 				var position = 0;
 				for (dy in 0...patternSize)
 					for (dx in 0...patternSize) {
-						final px = (x - dx + width) % width, py = (y - dy + height) % height;
-						final anchor = py * width + px;
-						final value = score(weights, field, width, height, px, py, patternSize);
+						final pixelX = (x - dx + width) % width, pixelY = (y - dy + height) % height;
+						final anchor = pixelY * width + pixelX;
+						final value = score(weights, field, width, height, pixelX, pixelY, patternSize);
 						improvement += value - scores[anchor];
 						changed[position] = anchor;
 						proposed[position] = value;
@@ -84,11 +93,17 @@ class TextureSynthesis {
 		return result;
 	}
 
+	/**
+		Looks up the score of a local window, with a fallback for windows absent from the learned sample.
+	**/
 	static function score(weights:Map<String, Float>, field:Array<Int>, width:Int, height:Int, x:Int, y:Int, size:Int):Float {
 		final weight = weights.get(patternKey(field, width, height, x, y, size));
 		return weight == null ? unseenLogWeight : weight;
 	}
 
+	/**
+		Serializes the colors of a square window in row order, wrapping coordinates at the field boundaries.
+	**/
 	static function patternKey(field:Array<Int>, width:Int, height:Int, x:Int, y:Int, size:Int):String {
 		final key = new StringBuf();
 		for (dy in 0...size) {

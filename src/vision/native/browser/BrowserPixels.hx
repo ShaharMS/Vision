@@ -5,6 +5,9 @@ import js.lib.Uint8Array;
 import vision.ds.ByteArray;
 import vision.ds.Image;
 
+/**
+	Caches browser-ready RGBA bytes and detects changes when preparing an image for upload or drawing.
+**/
 @:noCompletion
 class BrowserPixels {
 	public var rgba:Uint8Array;
@@ -12,12 +15,21 @@ class BrowserPixels {
 	var width = 0;
 	var height = 0;
 
+	/**
+		Creates an empty cache with no raster allocated.
+	**/
 	public function new() {}
 
+	/**
+		Synchronizes the source raster and updates this cache using the supplied dimensions. Returns true if the dimensions or converted bytes changed.
+	**/
 	public function update(image:Image, width:Int, height:Int):Bool {
 		return updatePacked(image.backend().readPixels(), width, height, 0);
 	}
 
+	/**
+		Converts packed ARGB bytes beginning at offset into RGBA order. Compares each channel with the previous cache and returns whether anything changed.
+	**/
 	public function updatePacked(argb:ByteArray, width:Int, height:Int, offset:Int):Bool {
 		final length = width * height * 4;
 		var changed = this.width != width || this.height != height;
@@ -29,15 +41,15 @@ class BrowserPixels {
 		var index = 0;
 		while (index < length) {
 			final start = offset + index;
-			final r = argb[start + 1];
-			final g = argb[start + 2];
-			final b = argb[start + 3];
-			final a = argb[start];
-			if (rgba[index] != r || rgba[index + 1] != g || rgba[index + 2] != b || rgba[index + 3] != a) {
-				rgba[index] = r;
-				rgba[index + 1] = g;
-				rgba[index + 2] = b;
-				rgba[index + 3] = a;
+			final red = argb[start + 1];
+			final green = argb[start + 2];
+			final blue = argb[start + 3];
+			final alpha = argb[start];
+			if (rgba[index] != red || rgba[index + 1] != green || rgba[index + 2] != blue || rgba[index + 3] != alpha) {
+				rgba[index] = red;
+				rgba[index + 1] = green;
+				rgba[index + 2] = blue;
+				rgba[index + 3] = alpha;
 				changed = true;
 			}
 			index += 4;

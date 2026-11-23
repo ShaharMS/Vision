@@ -3,7 +3,13 @@ package tests.support;
 import utest.Runner;
 import tests.*;
 
+/**
+	Registers test suites for the current target and build selection.
+**/
 class ManualSuites {
+	/**
+		Adds selected cases to the runner, applying an optional case-name regular expression and target-specific exclusions.
+	**/
 	public static function addCases(runner:Runner, includeTest:String->Bool, ?casePattern:EReg):Void {
 		#if vision_browser_tests
 		if (includeTest("TextDrawingTest")) runner.addCase(new TextDrawingTest(), "setup", "teardown", "test", casePattern);

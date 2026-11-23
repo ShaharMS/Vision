@@ -6,6 +6,9 @@ import vision.algorithms.GaussJordan;
 import vision.ds.Matrix2D;
 import vision.exceptions.SingularMatrixError;
 
+/**
+	Matrix inversion and singular system rejection.
+**/
 @:access(vision.algorithms.GaussJordan)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

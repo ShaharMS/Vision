@@ -9,19 +9,31 @@ import vision.ds.Ray2D;
 import vision.ds.Rectangle;
 import vision.tools.MathTools;
 
+/**
+	Geometry, range operations, numeric conversions and mathematical utilities.
+**/
 @:access(vision.tools.MathTools)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class MathToolsTest extends utest.Test {
+	/**
+		Compares the actual coordinates against expected positions.
+	**/
 	function assertPoint(point:Point2D, expectedX:Float, expectedY:Float):Void {
 		ApproxAssertions.equalsFloat(expectedX, point.x);
 		ApproxAssertions.equalsFloat(expectedY, point.y);
 	}
 
+	/**
+		Creates a diagonal ray fixture.
+	**/
 	function diagonalRay(?yOffset:Float = 0):Ray2D {
 		return new Ray2D(new Point2D(0, yOffset), 1);
 	}
 
+	/**
+		Creates a horizontal segment fixture.
+	**/
 	function horizontalLine(y:Float):Line2D {
 		return new Line2D(new Point2D(0, y), new Point2D(4, y));
 	}

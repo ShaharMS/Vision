@@ -9,6 +9,7 @@ import vision.ds.Image;
 @:access(vision.ds.Image)
 @:noCompletion class To {
     
+    /** Creates the conversion entry point exposed by ImageIO. **/
     public function new() {}
 
     /** Copies the image pixels to a flat array in row order. **/

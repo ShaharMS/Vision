@@ -8,9 +8,10 @@ import vision.formats._internal.zip.brotli.FunctionMalloc.*;
 import vision.formats._internal.zip.brotli.decode.Port.*;
 
 /**
- * ...
- * @author ...
- */
+	Builds canonical prefix decoding tables from code lengths. Short codes
+	fill all entries that share their prefixes. Long codes use a second-level
+	table, so the decoder can recognize symbols with a small number of lookups.
+**/
 class Huffman
 {
 public static inline var BROTLI_HUFFMAN_MAX_TABLE_SIZE = 1080;
@@ -22,6 +23,9 @@ public static inline var MAX_CODE_LENGTHS_SIZE = 704;
 
 /* Returns reverse(reverse(key, len) + 1, len), where reverse(key, len) is the
    bit-wise reversal of the len least significant bits of key. */
+/**
+	Advances to the next canonical code in low-bit-first order.
+**/
 public static function GetNextKey(key:Int, len:Int):Int {
   var step:Int = 1 << (len - 1);
   while ((key & step)>0) {
@@ -33,6 +37,9 @@ public static function GetNextKey(key:Int, len:Int):Int {
 //44
 /* Stores code in table[0], table[step], table[2*step], ..., table[end] */
 /* Assumes that end is an integer multiple of step */
+/**
+	Fills the table slots sharing a code prefix by stepping through evenly spaced entries.
+**/
 public static function ReplicateValue(table:Vector<HuffmanCode>,
                                          table_off:Int,
                                          step:Int, end:Int,
@@ -46,6 +53,9 @@ public static function ReplicateValue(table:Vector<HuffmanCode>,
 /* Returns the table width of the next 2nd level table. count is the histogram
    of bit lengths for the remaining symbols, len is the code length of the next
    processed symbol */
+/**
+	Uses the histogram of remaining lengths to choose the width of a second-level table.
+**/
 public static function NextTableBitSize(count:Vector<Int>,
                                           len:Int, root_bits:Int) {
   var left:Int = 1 << (len - root_bits);
@@ -59,6 +69,9 @@ public static function NextTableBitSize(count:Vector<Int>,
 }
 
 //70
+/**
+	Orders symbols by code length and constructs the first-level table and any required subtables.
+**/
 public static function BrotliBuildHuffmanTable(root_table:Vector<HuffmanCode>,
 							root_table_off:Int,
                             root_bits:Int,
@@ -162,6 +175,9 @@ public static function BrotliBuildHuffmanTable(root_table:Vector<HuffmanCode>,
 }
 
 //162
+/**
+	Initializes storage for a group of prefix trees with the same alphabet.
+**/
 static public function BrotliHuffmanTreeGroupInit(group:HuffmanTreeGroup, alphabet_size:Int,
                                 ntrees:Int) {
   group.alphabet_size = alphabet_size;
@@ -172,6 +188,9 @@ static public function BrotliHuffmanTreeGroupInit(group:HuffmanTreeGroup, alphab
   group.htrees_off = new Array<Int>();//malloc2(HuffmanCode, ntrees);//(HuffmanCode**)sizeof(HuffmanCode*) * (size_t)
 }
 
+/**
+	Clears the allocated tree group references.
+**/
 static public function BrotliHuffmanTreeGroupRelease(group:HuffmanTreeGroup) {
   if (group.codes!=null) {
     //free(group.codes);
@@ -181,6 +200,9 @@ static public function BrotliHuffmanTreeGroupRelease(group:HuffmanTreeGroup) {
   }
 }
 
+	/**
+		Creates an empty helper. The table operations are static.
+	**/
 	public function new()
 	{
 

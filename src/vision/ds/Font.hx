@@ -62,6 +62,9 @@ class Font {
 	var characters:Null<Array<String>>;
 	var representations:Null<IntMap<Array<String>>>;
 
+	/**
+		Wraps parsed font data and resolves the display names available in the font’s name records.
+	**/
 	function new(data:FontData, name:String) {
 		this.data = data;
 		final declaredFamily = data.name(TYPOGRAPHIC_FAMILY, FAMILY);
@@ -180,12 +183,18 @@ class Font {
 		return TextDrawing.textImage(this, text, options == null ? {} : options, padding);
 	}
 
+	/**
+		Returns an independent list of known character or ligature strings for the given glyph.
+	**/
 	function glyphRepresentations(id:Int):Array<String> {
 		indexRepresentations();
 		final values = representations.get(id);
 		return values == null ? [] : values.copy();
 	}
 
+	/**
+		Builds the reverse glyph index once. Indexes directly mapped characters first, then adds ligature strings whose inputs all have direct character mappings.
+	**/
 	function indexRepresentations():Void {
 		if (representations != null) return;
 		final byGlyph = new IntMap<Array<String>>();

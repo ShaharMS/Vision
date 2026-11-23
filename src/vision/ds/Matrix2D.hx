@@ -74,12 +74,17 @@ abstract Matrix2D(Array2D<Float>) to Array2D<Float> from Array2D<Float> {
     }
 
     /**
-        Gets the determinant of this `Matrix2D`.
+        Returns the determinant of a square matrix. For a 2 × 2 matrix, subtracts
+        the product of the off-diagonal entries from the product of the diagonal
+        entries. Larger matrices expand along the first row, multiplying each entry
+        by the determinant of the matrix with its row and column removed. Terms
+        alternate sign. The empty determinant is one. Expansion grows rapidly with
+        matrix size.
     **/
     public inline function getDeterminant():Float {
-        var len = this.width;
+        var matrixSize = this.width;
 
-        switch len {
+        switch matrixSize {
             case 0: return 1;
             case 1: return this.get(0, 0);
             case 2: return this.get(0, 0) * this.get(1, 1) - this.get(0, 1) * this.get(1, 0);
@@ -88,11 +93,11 @@ abstract Matrix2D(Array2D<Float>) to Array2D<Float> from Array2D<Float> {
 
                 var sign = 1;
                 for (i in 0...this.width) {
-                    var current = this.get(i, 0);
-                    var childMatrix:Matrix2D = getSubMatrix(0, 1);
-                    childMatrix.removeColumn(i);
+                    var coefficient = this.get(i, 0);
+                    var minorMatrix:Matrix2D = getSubMatrix(0, 1);
+                    minorMatrix.removeColumn(i);
 
-                    determinantSum += sign * current * childMatrix.getDeterminant();
+                    determinantSum += sign * coefficient * minorMatrix.getDeterminant();
                     sign *= -1;
                 }
 
@@ -128,6 +133,9 @@ abstract Matrix2D(Array2D<Float>) to Array2D<Float> from Array2D<Float> {
 		return sum;
 	}
 	
+    /**
+        Returns the arithmetic mean of the stored values.
+    **/
     public inline function getAverage():Float {
         var sum = 0.;
         for (i in this.iterator()) 
@@ -136,7 +144,7 @@ abstract Matrix2D(Array2D<Float>) to Array2D<Float> from Array2D<Float> {
     }
 
     /**
-    	Multiplies this `Matrix2D` with a given scalar (a number).
+        Multiplies this `Matrix2D` with a given scalar (a number).
     **/
 	public inline function multiplyWithScalar(scalar:Float):Matrix2D {
 		for (i in 0... this.inner.length) {
@@ -154,24 +162,24 @@ abstract Matrix2D(Array2D<Float>) to Array2D<Float> from Array2D<Float> {
         Return a copy of this `Matrix2D`    
     **/
     public inline function clone():Matrix2D {
-        var arr = new Array2D(this.width, this.height);
-        arr.inner = this.inner.copy();
-        return arr;
+        var copy = new Array2D(this.width, this.height);
+        copy.inner = this.inner.copy();
+        return copy;
     }
 
     /**
-    	Manipulates each element of this `Matrix2D` with the given function, and
+        Manipulates each element of this `Matrix2D` with the given function, and
 		returns a new `Matrix2D` with the manipulated elements.
 
 		@param mappingFunction the function to apply to each element. Should take a `Float`, and return a `Float`.
     **/
 	public inline function map(mappingFunction:Float -> Float):Matrix2D {
-		var m = new Matrix2D(this.width, this.height);
+		var mappedMatrix = new Matrix2D(this.width, this.height);
 		for (i in 0...this.inner.length) {
-			m.underlying.inner[i] = mappingFunction(this.inner[i]);
+			mappedMatrix.underlying.inner[i] = mappingFunction(this.inner[i]);
 		}
 
-		return m;
+		return mappedMatrix;
 	}
 
     /**
@@ -272,14 +280,14 @@ abstract Matrix2D(Array2D<Float>) to Array2D<Float> from Array2D<Float> {
         @return this modified `Matrix2D`
     **/
     public inline function insertColumn(x:Int, arr:Array<Float>):Matrix2D {
-        var n = new Array2D(this.width + 1, this.height);
+        var expandedStorage = new Array2D(this.width + 1, this.height);
         for (y in 0...this.height) {
-            for (i in 0...x) n.set(i, y, this.get(i, y));
-            for (i in x...this.width) n.set(i + 1, y, this.get(i, y));
-            n.set(x, y, arr[y]);
+            for (i in 0...x) expandedStorage.set(i, y, this.get(i, y));
+            for (i in x...this.width) expandedStorage.set(i + 1, y, this.get(i, y));
+            expandedStorage.set(x, y, arr[y]);
         }
 
-        return this = n;
+        return this = expandedStorage;
     }
 
     /**
@@ -290,14 +298,14 @@ abstract Matrix2D(Array2D<Float>) to Array2D<Float> from Array2D<Float> {
         @return this modified `Matrix2D`
     **/
     public inline function insertRow(y:Int, arr:Array<Float>):Matrix2D {
-        var n = new Array2D(this.width, this.height + 1);
+        var expandedStorage = new Array2D(this.width, this.height + 1);
         for (x in 0...this.width) {
-            for (i in 0...y) n.set(x, i, this.get(x, i));
-            for (i in y...this.height) n.set(x, i + 1, this.get(x, i));
-            n.set(x, y, arr[x]);
+            for (i in 0...y) expandedStorage.set(x, i, this.get(x, i));
+            for (i in y...this.height) expandedStorage.set(x, i + 1, this.get(x, i));
+            expandedStorage.set(x, y, arr[x]);
         }
 
-        return this = n;
+        return this = expandedStorage;
     }
 
     /**
@@ -310,11 +318,11 @@ abstract Matrix2D(Array2D<Float>) to Array2D<Float> from Array2D<Float> {
         var newWidth = this.width - 1;
         var newInner:Array<Float> = [];
         newInner.resize(newWidth * this.height);
-        var idx = 0;
+        var writeIndex = 0;
         for (y in 0...this.height) {
-            for (col in 0...this.width) {
-                if (col == x) continue;
-                newInner[idx++] = this.get(col, y);
+            for (column in 0...this.width) {
+                if (column == x) continue;
+                newInner[writeIndex++] = this.get(column, y);
             }
         }
         this.inner = newInner;
@@ -333,11 +341,11 @@ abstract Matrix2D(Array2D<Float>) to Array2D<Float> from Array2D<Float> {
         var newHeight = this.height - 1;
         var newInner:Array<Float> = [];
         newInner.resize(this.width * newHeight);
-        var idx = 0;
+        var writeIndex = 0;
         for (row in 0...this.height) {
             if (row == y) continue;
-            for (col in 0...this.width) {
-                newInner[idx++] = this.get(col, row);
+            for (column in 0...this.width) {
+                newInner[writeIndex++] = this.get(column, row);
             }
         }
         this.inner = newInner;
@@ -357,49 +365,55 @@ abstract Matrix2D(Array2D<Float>) to Array2D<Float> from Array2D<Float> {
         if (!pretty) return this.toString();
 
         // Get the longest item, this will be the cell width
-        var maxLen = 1; // Minimum space
+        var cellWidth = 1; // Minimum space
         for (item in underlying.inner) {
-            var len;
-            if (precision == -1) len = Std.string(item).length;
-            else len = Std.string(item.truncate(precision)).length;
-            if (len > maxLen) maxLen = len;
+            var itemWidth;
+            if (precision == -1) itemWidth = Std.string(item).length;
+            else itemWidth = Std.string(item.truncate(precision)).length;
+            if (itemWidth > cellWidth) cellWidth = itemWidth;
         }
-        maxLen++; //Include elipsis
+        cellWidth++; //Include elipsis
 
-        inline function multiplyString(s:String, times:Int) {
-            var st = "";
-            for (i in 0...times) st += s;
-            return st;
+        /**
+            Repeats a formatting token for matrix padding.
+        **/
+        inline function multiplyString(token:String, times:Int) {
+            var repeatedToken = "";
+            for (i in 0...times) repeatedToken += token;
+            return repeatedToken;
         }
 
+        /**
+            Formats one element at the requested display precision.
+        **/
         inline function fixItem(item:Float) {
             var itemString = Std.string(if (precision != -1) item.truncate(precision) else item);
             if (precision != -1 && item != item.truncate(precision)) itemString += "…";
-            if (itemString.length < maxLen) itemString = multiplyString(' ', ((maxLen - itemString.length) / 2).floor()) + itemString + multiplyString(' ', ((maxLen - itemString.length) / 2).ceil());
+            if (itemString.length < cellWidth) itemString = multiplyString(' ', ((cellWidth - itemString.length) / 2).floor()) + itemString + multiplyString(' ', ((cellWidth - itemString.length) / 2).ceil());
             return itemString;
         }
         
-        // The matrix's width on screen should be maxLen * mat width + walls + padding + (padding between items) * width
-        var top = '\n┌ ${multiplyString(' ', maxLen * columns + 2 * (columns - 1) - 1)} ┐';
-        var bottom = '└ ${multiplyString(' ', maxLen * columns + 2 * (columns - 1) - 1)} ┘';
+        // The matrix'token width on screen should be cellWidth * mat width + walls + padding + (padding between items) * width
+        var top = '\n┌ ${multiplyString(' ', cellWidth * columns + 2 * (columns - 1) - 1)} ┐';
+        var bottom = '└ ${multiplyString(' ', cellWidth * columns + 2 * (columns - 1) - 1)} ┘';
 
         // Now, rows
 
         var rows:Array<String> = [""];
         var counter = 0;
-        var floor = 0;
+        var rowIndex = 0;
         for (item in underlying.inner) {
 			if (counter < columns) {
-				var add = ', ${fixItem(item)}';
-				if (counter == 0) add = add.substr(2);
-				rows[floor] += add;
+				var formattedItem = ', ${fixItem(item)}';
+				if (counter == 0) formattedItem = formattedItem.substr(2);
+				rows[rowIndex] += formattedItem;
 				counter++;
 			} else {
 				counter = 0;
-				floor++;
-                rows[floor] = "";
-                var add = '${fixItem(item)}';
-				rows[floor] += add;
+				rowIndex++;
+                rows[rowIndex] = "";
+                var formattedItem = '${fixItem(item)}';
+				rows[rowIndex] += formattedItem;
 				counter++;
 			}
 		}
@@ -573,7 +587,7 @@ abstract Matrix2D(Array2D<Float>) to Array2D<Float> from Array2D<Float> {
 
         for (x in 0...columns) {
             for (y in 0...rows) {
-            	this.set(x, y, this.get(x, y) - b.get(x, y));
+                this.set(x, y, this.get(x, y) - b.get(x, y));
             }
         }
 

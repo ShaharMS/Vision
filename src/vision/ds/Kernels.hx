@@ -3,7 +3,13 @@ package vision.ds;
 import vision.algorithms.Gauss;
 import vision.exceptions.VisionException;
 
-/** Named convolution kernels. Each factory returns a fresh, mutable matrix. **/
+/**
+	Factories for convolution weights. Convolution multiplies each neighboring
+	sample by its corresponding weight and adds the products. Nonnegative weights
+	that sum to one smooth while preserving flat regions. A filter with positive
+	and negative weights can instead measure local differences or reinforce detail.
+	Each call creates a fresh matrix that callers can edit.
+**/
 class Kernels {
 	/** Leaves each pixel unchanged. **/
 	public static function identity():Matrix2D {
@@ -22,22 +28,30 @@ class Kernels {
 		return Gauss.create2DKernelOfSize(size, sigma);
 	}
 
-	/** A cross-shaped Laplacian with center coefficient -4. **/
+	/**
+		Builds a cross stencil with a center weight of -4. Equal center and neighboring intensities cancel, exposing contrast against the four adjacent pixels.
+	**/
 	public static function laplacianPositive():Matrix2D {
 		return assemble3x3(0, 1, -4);
 	}
 
-	/** A cross-shaped Laplacian with center coefficient +4. **/
+	/**
+		Reverses the signs of the other Laplacian. A bright center gives a positive response against darker neighbors.
+	**/
 	public static function laplacianNegative():Matrix2D {
 		return assemble3x3(0, -1, 4);
 	}
 
-	/** A ridge detector that weights all eight neighbors equally. **/
+	/**
+		Subtracts all eight neighbors from four times the center value, emphasizing large changes in intensity.
+	**/
 	public static function ridgeDetection():Matrix2D {
 		return assemble3x3(-1, -1, 4);
 	}
 
-	/** A ridge detector with a larger center coefficient. **/
+	/**
+		Subtracts all eight neighbors from 7.75 times the center value, weighting the center more strongly.
+	**/
 	public static function ridgeDetectionAggressive():Matrix2D {
 		return assemble3x3(-1, -1, 7.75);
 	}
@@ -47,7 +61,9 @@ class Kernels {
 		return assemble3x3(0, -1, 5);
 	}
 
-	/** A 5x5 unsharp mask with unit total weight. **/
+	/**
+		Returns a 5 × 5 sharpening kernel with a strong positive center and negative surrounding weights. Weights sum to one, so an even-color patch keeps its intensity.
+	**/
 	public static function unsharpMasking():Matrix2D {
 		return assemble5x5(1, 4, 6, 16, 24, -476).multiplyWithScalar(-1.0 / 256);
 	}

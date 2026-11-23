@@ -29,7 +29,7 @@
             "testFile": "tests/src/tests/ScreenTest.hx",
             "members": ["draw", "onFirstDraw", "poll", "capture", "setBounds"],
             "deferredMembers": [],
-            "notes": "Offscreen coverage on every target plus browser and Windows drawing and resizing."
+            "notes": "Offscreen coverage on every target plus browser and native drawing and resizing on Linux, macOS, and Windows."
         },
         "vision.algorithms.SeamCarving": {
             "status": "manual",

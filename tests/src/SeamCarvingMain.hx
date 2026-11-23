@@ -3,8 +3,13 @@ package;
 import utest.Runner;
 import tests.SeamCarvingTest;
 
-/** Standalone runtime check, without loading unrelated algorithm suites. **/
+/**
+	Runs the seam-carving suite in isolation.
+**/
 class SeamCarvingMain {
+	/**
+		Registers the seam-carving tests with the normal reporter and starts the runner.
+	**/
 	static function main() {
 		var runner = new Runner();
 		runner.addCase(new SeamCarvingTest());

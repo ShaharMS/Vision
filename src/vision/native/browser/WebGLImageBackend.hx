@@ -42,6 +42,9 @@ class WebGLImageBackend implements DeviceImageStorage {
 		return backend.prepareDeviceStorage();
 	}
 
+	/**
+		Makes the image texture current, applies the operation inside the selected region, and records the device pixels as current on success.
+	**/
 	public static function applyView(image:Image, operation:ImageOperation, value:Int):Bool {
 		if (!prepare(image)) return false;
 		final storage:WebGLImageBackend = cast image.backend().deviceStorage;
@@ -54,44 +57,66 @@ class WebGLImageBackend implements DeviceImageStorage {
 	public var texture(default, null):Texture;
 	public var onDispose:Void->Void;
 
-	final gl:WebGL2RenderingContext;
+	final graphicsContext:WebGL2RenderingContext;
 	final width:Int;
 	final height:Int;
 	final pixels = new BrowserPixels();
 	var output:Texture;
 	var framebuffer:Framebuffer;
 
-	public function new(owner:WebGlRenderer, gl:WebGL2RenderingContext, width:Int, height:Int) {
+	/**
+		Creates a texture in the supplied renderer’s graphics context for the fixed raster dimensions.
+	**/
+	public function new(owner:WebGlRenderer, graphicsContext:WebGL2RenderingContext, width:Int, height:Int) {
 		this.owner = owner;
-		this.gl = gl;
+		this.graphicsContext = graphicsContext;
 		this.width = width;
 		this.height = height;
 		texture = owner.createTexture();
 	}
 
+	/**
+		Checks that a texture exists and its graphics context has not been lost.
+	**/
 	public function isAvailable():Bool {
-		return texture != null && !gl.isContextLost();
+		return texture != null && !graphicsContext.isContextLost();
 	}
 
+	/**
+		Converts packed ARGB into RGBA and replaces the device texture contents.
+	**/
 	public function upload(packed:ByteArray, offset:Int):Bool {
 		pixels.updatePacked(packed, width, height, offset);
-		gl.bindTexture(GL.TEXTURE_2D, texture);
-		gl.texImage2D(GL.TEXTURE_2D, 0, WebGL2RenderingContext.RGBA8, width, height, 0, GL.RGBA, GL.UNSIGNED_BYTE, pixels.rgba);
-		return gl.getError() == GL.NO_ERROR;
+		graphicsContext.bindTexture(GL.TEXTURE_2D, texture);
+		graphicsContext.texImage2D(GL.TEXTURE_2D, 0, WebGL2RenderingContext.RGBA8, width, height, 0, GL.RGBA, GL.UNSIGNED_BYTE, pixels.rgba);
+		return graphicsContext.getError() == GL.NO_ERROR;
 	}
 
+	/**
+		Attaches the texture as the framebuffer color output and checks framebuffer completeness.
+	**/
 	function bindTarget(target:Texture):Bool {
-		if (framebuffer == null) framebuffer = gl.createFramebuffer();
+		if (framebuffer == null) framebuffer = graphicsContext.createFramebuffer();
 		if (framebuffer == null) return false;
-		gl.bindFramebuffer(GL.FRAMEBUFFER, framebuffer);
-		gl.framebufferTexture2D(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, GL.TEXTURE_2D, target, 0);
-		final complete = gl.checkFramebufferStatus(GL.FRAMEBUFFER) == GL.FRAMEBUFFER_COMPLETE;
-		if (!complete) gl.bindFramebuffer(GL.FRAMEBUFFER, null);
+		graphicsContext.bindFramebuffer(GL.FRAMEBUFFER, framebuffer);
+		graphicsContext.framebufferTexture2D(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, GL.TEXTURE_2D, target, 0);
+		final complete = graphicsContext.checkFramebufferStatus(GL.FRAMEBUFFER) == GL.FRAMEBUFFER_COMPLETE;
+		if (!complete) graphicsContext.bindFramebuffer(GL.FRAMEBUFFER, null);
 		return complete;
 	}
 
+	/**
+		Applies a pointwise operation to the entire texture by rendering into separate output storage.
+	**/
 	public function transform(operation:ImageOperation, value:Int):Bool return transformRegion(operation, value, null);
 
+	/**
+		Renders the operation into a second texture, then exchanges current and
+		scratch textures. For a selected pass, first copy the input so pixels outside
+		the selection survive. The scissor restricts the draw bounds and the optional
+		mask excludes uncovered pixels inside those bounds. Mask textures must belong
+		to the same graphics context as the operation.
+	**/
 	function transformRegion(operation:ImageOperation, value:Int, region:Null<ViewRegion>):Bool {
 		if (region != null && (region.bounds.width == 0 || region.bounds.height == 0)) return true;
 		var mask:Texture = null;
@@ -105,33 +130,36 @@ class WebGLImageBackend implements DeviceImageStorage {
 			final selection:WebGLImageBackend = cast backend.deviceStorage;
 			mask = selection.texture;
 		}
-		gl.activeTexture(GL.TEXTURE0);
+		graphicsContext.activeTexture(GL.TEXTURE0);
 		if (output == null) {
 			output = owner.createTexture();
 			if (output == null) return false;
-			gl.texImage2D(GL.TEXTURE_2D, 0, WebGL2RenderingContext.RGBA8, width, height, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
+			graphicsContext.texImage2D(GL.TEXTURE_2D, 0, WebGL2RenderingContext.RGBA8, width, height, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
 		}
 		if (region != null) {
 			if (!bindTarget(texture)) return false;
-			gl.bindTexture(GL.TEXTURE_2D, output);
-			gl.copyTexSubImage2D(GL.TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+			graphicsContext.bindTexture(GL.TEXTURE_2D, output);
+			graphicsContext.copyTexSubImage2D(GL.TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
 		}
 		if (!bindTarget(output)) return false;
 		owner.transformTexture(texture, width, height, operation, value, region, mask);
-		gl.bindFramebuffer(GL.FRAMEBUFFER, null);
-		if (gl.getError() != GL.NO_ERROR) return false;
+		graphicsContext.bindFramebuffer(GL.FRAMEBUFFER, null);
+		if (graphicsContext.getError() != GL.NO_ERROR) return false;
 		final previous = texture;
 		texture = output;
 		output = previous;
 		return true;
 	}
 
+	/**
+		Reads RGBA from the texture framebuffer and writes packed ARGB at the destination offset. Raises WebGlError on readback failure.
+	**/
 	public function download(packed:ByteArray, offset:Int):Void {
 		if (!isAvailable() || !bindTarget(texture)) throw new WebGlError("Image pixels are unavailable from WebGL", "Image readback");
 		final rgba = new Uint8Array(width * height * 4);
-		gl.readPixels(0, 0, width, height, GL.RGBA, GL.UNSIGNED_BYTE, rgba);
-		gl.bindFramebuffer(GL.FRAMEBUFFER, null);
-		if (gl.getError() != GL.NO_ERROR) throw new WebGlError("Could not read image pixels from WebGL", "Image readback");
+		graphicsContext.readPixels(0, 0, width, height, GL.RGBA, GL.UNSIGNED_BYTE, rgba);
+		graphicsContext.bindFramebuffer(GL.FRAMEBUFFER, null);
+		if (graphicsContext.getError() != GL.NO_ERROR) throw new WebGlError("Could not read image pixels from WebGL", "Image readback");
 		var index = 0;
 		while (index < rgba.length) {
 			final target = offset + index;
@@ -143,10 +171,13 @@ class WebGLImageBackend implements DeviceImageStorage {
 		}
 	}
 
+	/**
+		Deletes the textures and framebuffer and calls the resource-disposal callback once.
+	**/
 	public function dispose():Void {
-		gl.deleteTexture(texture);
-		gl.deleteTexture(output);
-		gl.deleteFramebuffer(framebuffer);
+		graphicsContext.deleteTexture(texture);
+		graphicsContext.deleteTexture(output);
+		graphicsContext.deleteFramebuffer(framebuffer);
 		texture = null;
 		output = null;
 		framebuffer = null;

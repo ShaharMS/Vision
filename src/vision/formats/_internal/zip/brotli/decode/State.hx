@@ -2,11 +2,13 @@ package vision.formats._internal.zip.brotli.decode;
 import vision.formats._internal.zip.brotli.decode.state.BrotliState;
 
 /**
- * ...
- * @author
- */
+	Initializes the state and working references used by a Brotli decode.
+**/
 class State
 {
+	/**
+		Resets decode status, table references, history state and output counters before a new stream.
+	**/
 	static public function BrotliStateInit(s:BrotliState) {
 		var i:Int;
 
@@ -38,6 +40,9 @@ class State
 		s.produced = 0;
 	}
 
+	/**
+		Creates a utility instance. Decoder state lives in BrotliState.
+	**/
 	public function new()
 	{
 

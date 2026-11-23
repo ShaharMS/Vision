@@ -8,12 +8,15 @@ import vision.ds.Point3D;
 import vision.exceptions.MatrixShapeError;
 
 /**
-	A 3x3 homogeneous map from 2D coordinates to 2D coordinates. The matrix
-	multiplies the column vector (x, y, 1). `apply` divides the resulting x
-	and y by the homogeneous coordinate w.
+	A projective map between two-dimensional coordinate spaces. The 3 × 3
+	matrix acts on a column vector (x, y, 1). Its first two rows produce the
+	coordinate numerators and the third produces a shared denominator. Divide
+	both numerators by that denominator to recover a point. An affine transform
+	has a constant nonzero denominator. A varying denominator lets an image
+	change apparent scale with position.
 
-	A transform can be passed to any parameter of type `Matrix2D`. The
-	conversion produces an independent matrix, as does `toMatrix()`.
+	A transform can be supplied to a Matrix2D parameter. This conversion and
+	toMatrix() both return independent coefficient storage.
 **/
 abstract Transform2D(Matrix2D) {
 	// Coefficients are arranged in rows as [a, c, tx], [b, d, ty], [e, f, w].
@@ -57,11 +60,17 @@ abstract Transform2D(Matrix2D) {
 	inline function get_ty() return this.get(2, 1);
 	inline function set_ty(value:Float) return setCoefficient(2, 1, value);
 
+	/**
+		Writes a finite coefficient at the given column and row and returns the value written.
+	**/
 	private inline function setCoefficient(x:Int, y:Int, value:Float):Float {
 		if (!Math.isFinite(value)) throw new VisionException("Transform coefficients must be finite numbers.", "Transform Error");
 		return this.set(x, y, value);
 	}
 
+	/**
+		Wraps the validated coefficient matrix owned by the transform.
+	**/
 	private inline function new(matrix:Matrix2D) {
 		this = matrix;
 	}
@@ -106,6 +115,9 @@ abstract Transform2D(Matrix2D) {
 		);
 	}
 
+	/**
+		Divides the first two homogeneous components by the third. Raises VisionException when the denominator is zero or the projected result is nonfinite.
+	**/
 	@:allow(vision.Vision)
 	private static inline function project(point:Point3D):Point2D {
 		if (point.z == 0 || !Math.isFinite(point.z))
@@ -117,7 +129,9 @@ abstract Transform2D(Matrix2D) {
 		return new Point2D(x, y);
 	}
 
-	/** Returns a transform that applies this transform first, then `next`. **/
+	/**
+		Composes coordinate maps in application order. Applies this transform first and next second, so the resulting matrix is next multiplied by this matrix.
+	**/
 	public inline function then(next:Transform2D):Transform2D {
 		return fromMatrix(Matrix2D.multiplyMatrices(next, this));
 	}
@@ -137,13 +151,15 @@ abstract Transform2D(Matrix2D) {
 		return rotationRadians(angle * Math.PI / 180, origin);
 	}
 
-	/** Rotates about `origin` (the coordinate origin by default), in radians. **/
+	/**
+		Builds an angle-preserving rotation in radians. The sine and cosine rotate around the coordinate origin, and the constant terms keep the supplied pivot fixed.
+	**/
 	public static inline function rotationRadians(angle:Float, ?origin:Point2D):Transform2D {
-		var c = Math.cos(angle);
-		var s = Math.sin(angle);
+		var cosine = Math.cos(angle);
+		var sine = Math.sin(angle);
 		var x = origin == null ? 0 : origin.x;
 		var y = origin == null ? 0 : origin.y;
-		return fromRows([c, -s, x - c * x + s * y], [s, c, y - s * x - c * y]);
+		return fromRows([cosine, -sine, x - cosine * x + sine * y], [sine, cosine, y - sine * x - cosine * y]);
 	}
 
 	/** Translates by the given horizontal and vertical offsets. **/
@@ -161,13 +177,15 @@ abstract Transform2D(Matrix2D) {
 		return fromRows([1, x, 0], [y, 1, 0]);
 	}
 
-	/** Reflects across the line through `origin` at `angle` to the x axis. **/
+	/**
+		Reflects across the line through origin at angle from the x axis. Use degrees by default or set degrees to false for radians. The double-angle coefficients preserve the component along the line and reverse the perpendicular component.
+	**/
 	public static function reflection(angle:Float, degrees:Bool = true, ?origin:Point2D):Transform2D {
-		var c = degrees ? cosd(2 * angle) : Math.cos(2 * angle);
-		var s = degrees ? sind(2 * angle) : Math.sin(2 * angle);
+		var cosine = degrees ? cosd(2 * angle) : Math.cos(2 * angle);
+		var sine = degrees ? sind(2 * angle) : Math.sin(2 * angle);
 		var x = origin == null ? 0 : origin.x;
 		var y = origin == null ? 0 : origin.y;
-		return fromRows([c, s, x - c * x - s * y], [s, -c, y - s * x + c * y]);
+		return fromRows([cosine, sine, x - cosine * x - sine * y], [sine, -cosine, y - sine * x + cosine * y]);
 	}
 
 	/** Fits a projective map from four source points to their corresponding destinations. **/

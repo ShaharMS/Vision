@@ -7,10 +7,7 @@ import vision.formats._internal.zip.brotli.decode.huffman.HuffmanCode;
 import vision.formats._internal.zip.brotli.decode.bit_reader.BrotliBitReader;
 import vision.formats._internal.zip.brotli.FunctionMalloc.malloc;
 
-/**
- * ...
- * @author
- */
+/** Stages for reading meta-blocks, decoding instructions, and resuming interrupted work. **/
 enum
 abstract BrotliRunningState(Int) {
 	var BROTLI_STATE_UNINITED = 0;
@@ -52,12 +49,16 @@ abstract BrotliRunningState(Int) {
 	var BROTLI_STATE_DONE = 100;
 }
 
+/**
+	Mutable state for one Brotli decode, including pending meta-block work, prefix tables, and the bounded history window.
+**/
 class BrotliState
 {
 	public var state:BrotliRunningState;
 	public var sub_state:Vector<BrotliRunningState>=new Vector<BrotliRunningState>(2);  /* State inside function call */
 
-	public var pos:Int;
+	/** Current write position in the history buffer. **/
+	public var outputPosition:Int;
 	public var input_end:Int;
 	public var window_bits:Int;
 	public var max_backward_distance:Int;
@@ -84,7 +85,7 @@ class BrotliState
 	public var hgroup:Vector<HuffmanTreeGroup>=malloc(HuffmanTreeGroup,3);
 	public var block_type_trees:Vector<HuffmanCode>;//*
 	public var block_len_trees:Vector<HuffmanCode>;//*
-	public var br:BrotliBitReader=new BrotliBitReader();
+	public var bitReader:BrotliBitReader=new BrotliBitReader();
 	/* This counter is reused for several disjoint loops. */
 	public var loop_counter:Int;
 	/* This is true if the literal context map histogram type always matches the
@@ -165,6 +166,9 @@ class BrotliState
 	public var max_run_length_prefix:Int;
 	public var context_map_table:Vector<HuffmanCode>;//*
 
+	/**
+		Allocates the state holder and its inline buffers. The decoder initializes stream-dependent state when it starts.
+	**/
 	public function new()
 	{
 

@@ -13,6 +13,9 @@ import vision.ds.specifics.TextOptions;
 import vision.exceptions.TextDrawingError;
 import vision.exceptions.FontLoadingError;
 
+/**
+	Subset of browser text measurements used to clip temporary rasterization.
+**/
 private typedef TextBounds = {
 	final actualBoundingBoxLeft:Float;
 	final actualBoundingBoxRight:Float;
@@ -20,8 +23,14 @@ private typedef TextBounds = {
 	final actualBoundingBoxDescent:Float;
 }
 
+/**
+	Uses browser font loading and Canvas 2D rasterization for image text when no portable font is supplied.
+**/
 @:noCompletion
 class BrowserText {
+	/**
+		Registers decoded browser font bytes under a family name and resolves once the browser installs the face.
+	**/
 	@:allow(vision.native)
 	static function loadFont(family:String, bytes:Bytes, weight:Int, italic:Bool, ?features:String):Promise<String> {
 		requireDocument();
@@ -40,6 +49,12 @@ class BrowserText {
 		}
 	}
 
+	/**
+		Measures each line in the browser, rasterizes into a temporary Canvas 2D
+		surface, and reads only the portion that can overlap the image. The resulting
+		ink is composited over the destination using source-over alpha, with Image
+		write methods enforcing the active selection.
+	**/
 	public static function draw(image:Image, x:Int, y:Int, text:String, options:TextOptions):Void {
 		requireDocument();
 		final canvas = Browser.document.createCanvasElement();
@@ -64,14 +79,14 @@ class BrowserText {
 			context.fillText(line, x - left, lineY - top);
 			final pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
 			var offset = 0;
-			for (py in top...bottom)
-				for (px in left...right) {
+			for (pixelY in top...bottom)
+				for (pixelX in left...right) {
 					final alpha = pixels[offset + 3] / 255;
 					if (alpha > 0) {
-						final background = image.getUnsafePixel(px, py);
+						final background = image.getUnsafePixel(pixelX, pixelY);
 						final remainder = background.alphaFloat * (1 - alpha);
 						final opacity = alpha + remainder;
-						image.setPixel(px, py, Color.fromRGBA(
+						image.setPixel(pixelX, pixelY, Color.fromRGBA(
 							Math.round((pixels[offset] * alpha + background.red * remainder) / opacity),
 							Math.round((pixels[offset + 1] * alpha + background.green * remainder) / opacity),
 							Math.round((pixels[offset + 2] * alpha + background.blue * remainder) / opacity),
@@ -82,9 +97,12 @@ class BrowserText {
 		}
 	}
 
+	/**
+		Applies font family, size, weight, direction, alignment and paint options to the temporary context.
+	**/
 	static function configure(context:CanvasRenderingContext2D, options:TextOptions):Void {
 		final style = options.italic ? "italic" : "normal";
-		context.font = '$style ${options.weight} ${options.size}px ${options.fontFamily}';
+		context.font = '$style ${options.weight} ${options.size}pixelX ${options.fontFamily}';
 		context.textBaseline = "top";
 		context.textAlign = options.rightToLeft ? "right" : "left";
 		final direction = options.rightToLeft ? "rtl" : "ltr";
@@ -93,6 +111,9 @@ class BrowserText {
 		context.globalAlpha = options.color.alphaFloat;
 	}
 
+	/**
+		Raises TextDrawingError if no browser document is available for canvas rendering.
+	**/
 	static function requireDocument():Void {
 		if (Syntax.code("typeof document === 'undefined'"))
 			throw new TextDrawingError("Text drawing requires a browser document.");

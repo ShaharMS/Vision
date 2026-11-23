@@ -2,10 +2,23 @@ package vision.formats._internal.images.webp;
 
 // Adapted from golang.org/x/image/vp8, copyright The Go Authors. See VP8-LICENSE.
 
+/**
+	Fills VP8 intra-prediction blocks from already reconstructed border samples.
+	Mean prediction fills with the edge average. Directional modes extend or interpolate
+	edge values along a direction. A midpoint averages two references. A filtered
+	sample weights the center reference twice as heavily as its neighbors. True-motion prediction adds the corresponding top
+	and left values and subtracts their shared corner.
+**/
 @:noCompletion
 class Vp8Prediction {
+	/**
+		Clamps the predicted value to the unsigned byte range.
+	**/
 	static inline function clip8(value:Int):Int return value < 0 ? 0 : value > 255 ? 255 : value;
 
+	/**
+		Predicts a 4 × 4 luma block at workspace column x and row y using the encoded mode.
+	**/
 	public static function predict4(mode:Int, workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		switch mode {
 			case 0: predFunc4DC(workspace, y, x);
@@ -22,6 +35,9 @@ class Vp8Prediction {
 		}
 	}
 
+	/**
+		Predicts an 8 × 8 chroma block, including mean variants for missing reference borders.
+	**/
 	public static function predict8(mode:Int, workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		switch mode {
 			case 0: predFunc8DC(workspace, y, x);
@@ -35,6 +51,9 @@ class Vp8Prediction {
 		}
 	}
 
+	/**
+		Predicts a 16 × 16 luma block, including mean variants for missing reference borders.
+	**/
 	public static function predict16(mode:Int, workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		switch mode {
 			case 0: predFunc16DC(workspace, y, x);
@@ -48,430 +67,454 @@ class Vp8Prediction {
 		}
 	}
 
-	static function predFunc4DC(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Fills the block with the rounded mean of the available top and left reference samples. **/
+	static function predFunc4DC(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		var sum = (4);
 		for (i in 0...4) {
-			sum += (ybr[y-1][x+i]);
+			sum += (workspace[y-1][x+i]);
 		}
 		for (j in 0...4) {
-			sum += (ybr[y+j][x-1]);
+			sum += (workspace[y+j][x-1]);
 		}
-		var avg = (sum >> 3);
+		var average = (sum >> 3);
 		for (j in 0...4) {
 			for (i in 0...4) {
-				ybr[y+j][x+i] = avg;
+				workspace[y+j][x+i] = average;
 			}
 		}
 	}
 
-	static function predFunc4TM(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
-		var delta0 = -(ybr[y-1][x-1]);
+	/** Adds the matching top and left samples and subtracts their shared corner, clamping to the sample range. **/
+	static function predFunc4TM(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
+		var negativeCorner = -(workspace[y-1][x-1]);
 		for (j in 0...4) {
-			var delta1 = delta0 + (ybr[y+j][x-1]);
+			var relativeLeftSample = negativeCorner + (workspace[y+j][x-1]);
 			for (i in 0...4) {
-				var delta2 = delta1 + (ybr[y-1][x+i]);
-				ybr[y+j][x+i] = clip8(delta2);
+				var predictedSample = relativeLeftSample + (workspace[y-1][x+i]);
+				workspace[y+j][x+i] = clip8(predictedSample);
 			}
 		}
 	}
 
-	static function predFunc4VE(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
-		var a = (ybr[y-1][x-1]);
-		var b = (ybr[y-1][x+0]);
-		var c = (ybr[y-1][x+1]);
-		var d = (ybr[y-1][x+2]);
-		var e = (ybr[y-1][x+3]);
-		var f = (ybr[y-1][x+4]);
-		var abc = ((a + 2*b + c + 2) >> 2);
-		var bcd = ((b + 2*c + d + 2) >> 2);
-		var cde = ((c + 2*d + e + 2) >> 2);
-		var def = ((d + 2*e + f + 2) >> 2);
+	/** Extends filtered top reference samples down each column. **/
+	static function predFunc4VE(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
+		var corner = (workspace[y-1][x-1]);
+		var top0 = (workspace[y-1][x+0]);
+		var top1 = (workspace[y-1][x+1]);
+		var top2 = (workspace[y-1][x+2]);
+		var top3 = (workspace[y-1][x+3]);
+		var top4 = (workspace[y-1][x+4]);
+		var filteredTop0 = ((corner + 2*top0 + top1 + 2) >> 2);
+		var filteredTop1 = ((top0 + 2*top1 + top2 + 2) >> 2);
+		var filteredTop2 = ((top1 + 2*top2 + top3 + 2) >> 2);
+		var filteredTop3 = ((top2 + 2*top3 + top4 + 2) >> 2);
 		for (j in 0...4) {
-			ybr[y+j][x+0] = abc;
-			ybr[y+j][x+1] = bcd;
-			ybr[y+j][x+2] = cde;
-			ybr[y+j][x+3] = def;
+			workspace[y+j][x+0] = filteredTop0;
+			workspace[y+j][x+1] = filteredTop1;
+			workspace[y+j][x+2] = filteredTop2;
+			workspace[y+j][x+3] = filteredTop3;
 		}
 	}
 
-	static function predFunc4HE(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
-		var s = (ybr[y+3][x-1]);
-		var r = (ybr[y+2][x-1]);
-		var q = (ybr[y+1][x-1]);
-		var p = (ybr[y+0][x-1]);
-		var a = (ybr[y-1][x-1]);
-		var ssr = ((s + 2*s + r + 2) >> 2);
-		var srq = ((s + 2*r + q + 2) >> 2);
-		var rqp = ((r + 2*q + p + 2) >> 2);
-		var apq = ((a + 2*p + q + 2) >> 2);
+	/** Extends filtered left reference samples across each row. **/
+	static function predFunc4HE(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
+		var left3 = (workspace[y+3][x-1]);
+		var left2 = (workspace[y+2][x-1]);
+		var left1 = (workspace[y+1][x-1]);
+		var left0 = (workspace[y+0][x-1]);
+		var corner = (workspace[y-1][x-1]);
+		var filteredLeft3 = ((left3 + 2*left3 + left2 + 2) >> 2);
+		var filteredLeft2 = ((left3 + 2*left2 + left1 + 2) >> 2);
+		var filteredLeft1 = ((left2 + 2*left1 + left0 + 2) >> 2);
+		var filteredLeft0 = ((corner + 2*left0 + left1 + 2) >> 2);
 		for (i in 0...4) {
-			ybr[y+0][x+i] = apq;
-			ybr[y+1][x+i] = rqp;
-			ybr[y+2][x+i] = srq;
-			ybr[y+3][x+i] = ssr;
+			workspace[y+0][x+i] = filteredLeft0;
+			workspace[y+1][x+i] = filteredLeft1;
+			workspace[y+2][x+i] = filteredLeft2;
+			workspace[y+3][x+i] = filteredLeft3;
 		}
 	}
 
-	static function predFunc4RD(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
-		var s = (ybr[y+3][x-1]);
-		var r = (ybr[y+2][x-1]);
-		var q = (ybr[y+1][x-1]);
-		var p = (ybr[y+0][x-1]);
-		var a = (ybr[y-1][x-1]);
-		var b = (ybr[y-1][x+0]);
-		var c = (ybr[y-1][x+1]);
-		var d = (ybr[y-1][x+2]);
-		var e = (ybr[y-1][x+3]);
-		var srq = ((s + 2*r + q + 2) >> 2);
-		var rqp = ((r + 2*q + p + 2) >> 2);
-		var qpa = ((q + 2*p + a + 2) >> 2);
-		var pab = ((p + 2*a + b + 2) >> 2);
-		var abc = ((a + 2*b + c + 2) >> 2);
-		var bcd = ((b + 2*c + d + 2) >> 2);
-		var cde = ((c + 2*d + e + 2) >> 2);
-		ybr[y+0][x+0] = pab;
-		ybr[y+0][x+1] = abc;
-		ybr[y+0][x+2] = bcd;
-		ybr[y+0][x+3] = cde;
-		ybr[y+1][x+0] = qpa;
-		ybr[y+1][x+1] = pab;
-		ybr[y+1][x+2] = abc;
-		ybr[y+1][x+3] = bcd;
-		ybr[y+2][x+0] = rqp;
-		ybr[y+2][x+1] = qpa;
-		ybr[y+2][x+2] = pab;
-		ybr[y+2][x+3] = abc;
-		ybr[y+3][x+0] = srq;
-		ybr[y+3][x+1] = rqp;
-		ybr[y+3][x+2] = qpa;
-		ybr[y+3][x+3] = pab;
+	/** Projects weighted references down and right from the top-left edge. **/
+	static function predFunc4RD(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
+		var left3 = (workspace[y+3][x-1]);
+		var left2 = (workspace[y+2][x-1]);
+		var left1 = (workspace[y+1][x-1]);
+		var left0 = (workspace[y+0][x-1]);
+		var corner = (workspace[y-1][x-1]);
+		var top0 = (workspace[y-1][x+0]);
+		var top1 = (workspace[y-1][x+1]);
+		var top2 = (workspace[y-1][x+2]);
+		var top3 = (workspace[y-1][x+3]);
+		var filteredLeft2 = ((left3 + 2*left2 + left1 + 2) >> 2);
+		var filteredLeft1 = ((left2 + 2*left1 + left0 + 2) >> 2);
+		var filteredLeft0 = ((left1 + 2*left0 + corner + 2) >> 2);
+		var filteredCorner = ((left0 + 2*corner + top0 + 2) >> 2);
+		var filteredTop0 = ((corner + 2*top0 + top1 + 2) >> 2);
+		var filteredTop1 = ((top0 + 2*top1 + top2 + 2) >> 2);
+		var filteredTop2 = ((top1 + 2*top2 + top3 + 2) >> 2);
+		workspace[y+0][x+0] = filteredCorner;
+		workspace[y+0][x+1] = filteredTop0;
+		workspace[y+0][x+2] = filteredTop1;
+		workspace[y+0][x+3] = filteredTop2;
+		workspace[y+1][x+0] = filteredLeft0;
+		workspace[y+1][x+1] = filteredCorner;
+		workspace[y+1][x+2] = filteredTop0;
+		workspace[y+1][x+3] = filteredTop1;
+		workspace[y+2][x+0] = filteredLeft1;
+		workspace[y+2][x+1] = filteredLeft0;
+		workspace[y+2][x+2] = filteredCorner;
+		workspace[y+2][x+3] = filteredTop0;
+		workspace[y+3][x+0] = filteredLeft2;
+		workspace[y+3][x+1] = filteredLeft1;
+		workspace[y+3][x+2] = filteredLeft0;
+		workspace[y+3][x+3] = filteredCorner;
 	}
 
-	static function predFunc4VR(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
-		var r = (ybr[y+2][x-1]);
-		var q = (ybr[y+1][x-1]);
-		var p = (ybr[y+0][x-1]);
-		var a = (ybr[y-1][x-1]);
-		var b = (ybr[y-1][x+0]);
-		var c = (ybr[y-1][x+1]);
-		var d = (ybr[y-1][x+2]);
-		var e = (ybr[y-1][x+3]);
-		var ab = ((a + b + 1) >> 1);
-		var bc = ((b + c + 1) >> 1);
-		var cd = ((c + d + 1) >> 1);
-		var de = ((d + e + 1) >> 1);
-		var rqp = ((r + 2*q + p + 2) >> 2);
-		var qpa = ((q + 2*p + a + 2) >> 2);
-		var pab = ((p + 2*a + b + 2) >> 2);
-		var abc = ((a + 2*b + c + 2) >> 2);
-		var bcd = ((b + 2*c + d + 2) >> 2);
-		var cde = ((c + 2*d + e + 2) >> 2);
-		ybr[y+0][x+0] = ab;
-		ybr[y+0][x+1] = bc;
-		ybr[y+0][x+2] = cd;
-		ybr[y+0][x+3] = de;
-		ybr[y+1][x+0] = pab;
-		ybr[y+1][x+1] = abc;
-		ybr[y+1][x+2] = bcd;
-		ybr[y+1][x+3] = cde;
-		ybr[y+2][x+0] = qpa;
-		ybr[y+2][x+1] = ab;
-		ybr[y+2][x+2] = bc;
-		ybr[y+2][x+3] = cd;
-		ybr[y+3][x+0] = rqp;
-		ybr[y+3][x+1] = pab;
-		ybr[y+3][x+2] = abc;
-		ybr[y+3][x+3] = bcd;
+	/** Projects weighted reference values in the vertical-right direction, alternating half-step and filtered samples. **/
+	static function predFunc4VR(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
+		var left2 = (workspace[y+2][x-1]);
+		var left1 = (workspace[y+1][x-1]);
+		var left0 = (workspace[y+0][x-1]);
+		var corner = (workspace[y-1][x-1]);
+		var top0 = (workspace[y-1][x+0]);
+		var top1 = (workspace[y-1][x+1]);
+		var top2 = (workspace[y-1][x+2]);
+		var top3 = (workspace[y-1][x+3]);
+		var betweenCornerAndTop0 = ((corner + top0 + 1) >> 1);
+		var betweenTop0AndTop1 = ((top0 + top1 + 1) >> 1);
+		var betweenTop1AndTop2 = ((top1 + top2 + 1) >> 1);
+		var betweenTop2AndTop3 = ((top2 + top3 + 1) >> 1);
+		var filteredLeft1 = ((left2 + 2*left1 + left0 + 2) >> 2);
+		var filteredLeft0 = ((left1 + 2*left0 + corner + 2) >> 2);
+		var filteredCorner = ((left0 + 2*corner + top0 + 2) >> 2);
+		var filteredTop0 = ((corner + 2*top0 + top1 + 2) >> 2);
+		var filteredTop1 = ((top0 + 2*top1 + top2 + 2) >> 2);
+		var filteredTop2 = ((top1 + 2*top2 + top3 + 2) >> 2);
+		workspace[y+0][x+0] = betweenCornerAndTop0;
+		workspace[y+0][x+1] = betweenTop0AndTop1;
+		workspace[y+0][x+2] = betweenTop1AndTop2;
+		workspace[y+0][x+3] = betweenTop2AndTop3;
+		workspace[y+1][x+0] = filteredCorner;
+		workspace[y+1][x+1] = filteredTop0;
+		workspace[y+1][x+2] = filteredTop1;
+		workspace[y+1][x+3] = filteredTop2;
+		workspace[y+2][x+0] = filteredLeft0;
+		workspace[y+2][x+1] = betweenCornerAndTop0;
+		workspace[y+2][x+2] = betweenTop0AndTop1;
+		workspace[y+2][x+3] = betweenTop1AndTop2;
+		workspace[y+3][x+0] = filteredLeft1;
+		workspace[y+3][x+1] = filteredCorner;
+		workspace[y+3][x+2] = filteredTop0;
+		workspace[y+3][x+3] = filteredTop1;
 	}
 
-	static function predFunc4LD(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
-		var a = (ybr[y-1][x+0]);
-		var b = (ybr[y-1][x+1]);
-		var c = (ybr[y-1][x+2]);
-		var d = (ybr[y-1][x+3]);
-		var e = (ybr[y-1][x+4]);
-		var f = (ybr[y-1][x+5]);
-		var g = (ybr[y-1][x+6]);
-		var h = (ybr[y-1][x+7]);
-		var abc = ((a + 2*b + c + 2) >> 2);
-		var bcd = ((b + 2*c + d + 2) >> 2);
-		var cde = ((c + 2*d + e + 2) >> 2);
-		var def = ((d + 2*e + f + 2) >> 2);
-		var efg = ((e + 2*f + g + 2) >> 2);
-		var fgh = ((f + 2*g + h + 2) >> 2);
-		var ghh = ((g + 2*h + h + 2) >> 2);
-		ybr[y+0][x+0] = abc;
-		ybr[y+0][x+1] = bcd;
-		ybr[y+0][x+2] = cde;
-		ybr[y+0][x+3] = def;
-		ybr[y+1][x+0] = bcd;
-		ybr[y+1][x+1] = cde;
-		ybr[y+1][x+2] = def;
-		ybr[y+1][x+3] = efg;
-		ybr[y+2][x+0] = cde;
-		ybr[y+2][x+1] = def;
-		ybr[y+2][x+2] = efg;
-		ybr[y+2][x+3] = fgh;
-		ybr[y+3][x+0] = def;
-		ybr[y+3][x+1] = efg;
-		ybr[y+3][x+2] = fgh;
-		ybr[y+3][x+3] = ghh;
+	/** Projects weighted top reference values diagonally down and left. **/
+	static function predFunc4LD(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
+		var top0 = (workspace[y-1][x+0]);
+		var top1 = (workspace[y-1][x+1]);
+		var top2 = (workspace[y-1][x+2]);
+		var top3 = (workspace[y-1][x+3]);
+		var top4 = (workspace[y-1][x+4]);
+		var top5 = (workspace[y-1][x+5]);
+		var top6 = (workspace[y-1][x+6]);
+		var top7 = (workspace[y-1][x+7]);
+		var filteredTop1 = ((top0 + 2*top1 + top2 + 2) >> 2);
+		var filteredTop2 = ((top1 + 2*top2 + top3 + 2) >> 2);
+		var filteredTop3 = ((top2 + 2*top3 + top4 + 2) >> 2);
+		var filteredTop4 = ((top3 + 2*top4 + top5 + 2) >> 2);
+		var filteredTop5 = ((top4 + 2*top5 + top6 + 2) >> 2);
+		var filteredTop6 = ((top5 + 2*top6 + top7 + 2) >> 2);
+		var filteredTop7 = ((top6 + 2*top7 + top7 + 2) >> 2);
+		workspace[y+0][x+0] = filteredTop1;
+		workspace[y+0][x+1] = filteredTop2;
+		workspace[y+0][x+2] = filteredTop3;
+		workspace[y+0][x+3] = filteredTop4;
+		workspace[y+1][x+0] = filteredTop2;
+		workspace[y+1][x+1] = filteredTop3;
+		workspace[y+1][x+2] = filteredTop4;
+		workspace[y+1][x+3] = filteredTop5;
+		workspace[y+2][x+0] = filteredTop3;
+		workspace[y+2][x+1] = filteredTop4;
+		workspace[y+2][x+2] = filteredTop5;
+		workspace[y+2][x+3] = filteredTop6;
+		workspace[y+3][x+0] = filteredTop4;
+		workspace[y+3][x+1] = filteredTop5;
+		workspace[y+3][x+2] = filteredTop6;
+		workspace[y+3][x+3] = filteredTop7;
 	}
 
-	static function predFunc4VL(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
-		var a = (ybr[y-1][x+0]);
-		var b = (ybr[y-1][x+1]);
-		var c = (ybr[y-1][x+2]);
-		var d = (ybr[y-1][x+3]);
-		var e = (ybr[y-1][x+4]);
-		var f = (ybr[y-1][x+5]);
-		var g = (ybr[y-1][x+6]);
-		var h = (ybr[y-1][x+7]);
-		var ab = ((a + b + 1) >> 1);
-		var bc = ((b + c + 1) >> 1);
-		var cd = ((c + d + 1) >> 1);
-		var de = ((d + e + 1) >> 1);
-		var abc = ((a + 2*b + c + 2) >> 2);
-		var bcd = ((b + 2*c + d + 2) >> 2);
-		var cde = ((c + 2*d + e + 2) >> 2);
-		var def = ((d + 2*e + f + 2) >> 2);
-		var efg = ((e + 2*f + g + 2) >> 2);
-		var fgh = ((f + 2*g + h + 2) >> 2);
-		ybr[y+0][x+0] = ab;
-		ybr[y+0][x+1] = bc;
-		ybr[y+0][x+2] = cd;
-		ybr[y+0][x+3] = de;
-		ybr[y+1][x+0] = abc;
-		ybr[y+1][x+1] = bcd;
-		ybr[y+1][x+2] = cde;
-		ybr[y+1][x+3] = def;
-		ybr[y+2][x+0] = bc;
-		ybr[y+2][x+1] = cd;
-		ybr[y+2][x+2] = de;
-		ybr[y+2][x+3] = efg;
-		ybr[y+3][x+0] = bcd;
-		ybr[y+3][x+1] = cde;
-		ybr[y+3][x+2] = def;
-		ybr[y+3][x+3] = fgh;
+	/** Projects weighted top reference values in the vertical-left direction. **/
+	static function predFunc4VL(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
+		var top0 = (workspace[y-1][x+0]);
+		var top1 = (workspace[y-1][x+1]);
+		var top2 = (workspace[y-1][x+2]);
+		var top3 = (workspace[y-1][x+3]);
+		var top4 = (workspace[y-1][x+4]);
+		var top5 = (workspace[y-1][x+5]);
+		var top6 = (workspace[y-1][x+6]);
+		var top7 = (workspace[y-1][x+7]);
+		var betweenTop0AndTop1 = ((top0 + top1 + 1) >> 1);
+		var betweenTop1AndTop2 = ((top1 + top2 + 1) >> 1);
+		var betweenTop2AndTop3 = ((top2 + top3 + 1) >> 1);
+		var betweenTop3AndTop4 = ((top3 + top4 + 1) >> 1);
+		var filteredTop1 = ((top0 + 2*top1 + top2 + 2) >> 2);
+		var filteredTop2 = ((top1 + 2*top2 + top3 + 2) >> 2);
+		var filteredTop3 = ((top2 + 2*top3 + top4 + 2) >> 2);
+		var filteredTop4 = ((top3 + 2*top4 + top5 + 2) >> 2);
+		var filteredTop5 = ((top4 + 2*top5 + top6 + 2) >> 2);
+		var filteredTop6 = ((top5 + 2*top6 + top7 + 2) >> 2);
+		workspace[y+0][x+0] = betweenTop0AndTop1;
+		workspace[y+0][x+1] = betweenTop1AndTop2;
+		workspace[y+0][x+2] = betweenTop2AndTop3;
+		workspace[y+0][x+3] = betweenTop3AndTop4;
+		workspace[y+1][x+0] = filteredTop1;
+		workspace[y+1][x+1] = filteredTop2;
+		workspace[y+1][x+2] = filteredTop3;
+		workspace[y+1][x+3] = filteredTop4;
+		workspace[y+2][x+0] = betweenTop1AndTop2;
+		workspace[y+2][x+1] = betweenTop2AndTop3;
+		workspace[y+2][x+2] = betweenTop3AndTop4;
+		workspace[y+2][x+3] = filteredTop5;
+		workspace[y+3][x+0] = filteredTop2;
+		workspace[y+3][x+1] = filteredTop3;
+		workspace[y+3][x+2] = filteredTop4;
+		workspace[y+3][x+3] = filteredTop6;
 	}
 
-	static function predFunc4HD(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
-		var s = (ybr[y+3][x-1]);
-		var r = (ybr[y+2][x-1]);
-		var q = (ybr[y+1][x-1]);
-		var p = (ybr[y+0][x-1]);
-		var a = (ybr[y-1][x-1]);
-		var b = (ybr[y-1][x+0]);
-		var c = (ybr[y-1][x+1]);
-		var d = (ybr[y-1][x+2]);
-		var sr = ((s + r + 1) >> 1);
-		var rq = ((r + q + 1) >> 1);
-		var qp = ((q + p + 1) >> 1);
-		var pa = ((p + a + 1) >> 1);
-		var srq = ((s + 2*r + q + 2) >> 2);
-		var rqp = ((r + 2*q + p + 2) >> 2);
-		var qpa = ((q + 2*p + a + 2) >> 2);
-		var pab = ((p + 2*a + b + 2) >> 2);
-		var abc = ((a + 2*b + c + 2) >> 2);
-		var bcd = ((b + 2*c + d + 2) >> 2);
-		ybr[y+0][x+0] = pa;
-		ybr[y+0][x+1] = pab;
-		ybr[y+0][x+2] = abc;
-		ybr[y+0][x+3] = bcd;
-		ybr[y+1][x+0] = qp;
-		ybr[y+1][x+1] = qpa;
-		ybr[y+1][x+2] = pa;
-		ybr[y+1][x+3] = pab;
-		ybr[y+2][x+0] = rq;
-		ybr[y+2][x+1] = rqp;
-		ybr[y+2][x+2] = qp;
-		ybr[y+2][x+3] = qpa;
-		ybr[y+3][x+0] = sr;
-		ybr[y+3][x+1] = srq;
-		ybr[y+3][x+2] = rq;
-		ybr[y+3][x+3] = rqp;
+	/** Projects weighted top-left reference values in the horizontal-down direction. **/
+	static function predFunc4HD(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
+		var left3 = (workspace[y+3][x-1]);
+		var left2 = (workspace[y+2][x-1]);
+		var left1 = (workspace[y+1][x-1]);
+		var left0 = (workspace[y+0][x-1]);
+		var corner = (workspace[y-1][x-1]);
+		var top0 = (workspace[y-1][x+0]);
+		var top1 = (workspace[y-1][x+1]);
+		var top2 = (workspace[y-1][x+2]);
+		var betweenLeft3AndLeft2 = ((left3 + left2 + 1) >> 1);
+		var betweenLeft2AndLeft1 = ((left2 + left1 + 1) >> 1);
+		var betweenLeft1AndLeft0 = ((left1 + left0 + 1) >> 1);
+		var betweenLeft0AndCorner = ((left0 + corner + 1) >> 1);
+		var filteredLeft2 = ((left3 + 2*left2 + left1 + 2) >> 2);
+		var filteredLeft1 = ((left2 + 2*left1 + left0 + 2) >> 2);
+		var filteredLeft0 = ((left1 + 2*left0 + corner + 2) >> 2);
+		var filteredCorner = ((left0 + 2*corner + top0 + 2) >> 2);
+		var filteredTop0 = ((corner + 2*top0 + top1 + 2) >> 2);
+		var filteredTop1 = ((top0 + 2*top1 + top2 + 2) >> 2);
+		workspace[y+0][x+0] = betweenLeft0AndCorner;
+		workspace[y+0][x+1] = filteredCorner;
+		workspace[y+0][x+2] = filteredTop0;
+		workspace[y+0][x+3] = filteredTop1;
+		workspace[y+1][x+0] = betweenLeft1AndLeft0;
+		workspace[y+1][x+1] = filteredLeft0;
+		workspace[y+1][x+2] = betweenLeft0AndCorner;
+		workspace[y+1][x+3] = filteredCorner;
+		workspace[y+2][x+0] = betweenLeft2AndLeft1;
+		workspace[y+2][x+1] = filteredLeft1;
+		workspace[y+2][x+2] = betweenLeft1AndLeft0;
+		workspace[y+2][x+3] = filteredLeft0;
+		workspace[y+3][x+0] = betweenLeft3AndLeft2;
+		workspace[y+3][x+1] = filteredLeft2;
+		workspace[y+3][x+2] = betweenLeft2AndLeft1;
+		workspace[y+3][x+3] = filteredLeft1;
 	}
 
-	static function predFunc4HU(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
-		var s = (ybr[y+3][x-1]);
-		var r = (ybr[y+2][x-1]);
-		var q = (ybr[y+1][x-1]);
-		var p = (ybr[y+0][x-1]);
-		var pq = ((p + q + 1) >> 1);
-		var qr = ((q + r + 1) >> 1);
-		var rs = ((r + s + 1) >> 1);
-		var pqr = ((p + 2*q + r + 2) >> 2);
-		var qrs = ((q + 2*r + s + 2) >> 2);
-		var rss = ((r + 2*s + s + 2) >> 2);
-		var sss = (s);
-		ybr[y+0][x+0] = pq;
-		ybr[y+0][x+1] = pqr;
-		ybr[y+0][x+2] = qr;
-		ybr[y+0][x+3] = qrs;
-		ybr[y+1][x+0] = qr;
-		ybr[y+1][x+1] = qrs;
-		ybr[y+1][x+2] = rs;
-		ybr[y+1][x+3] = rss;
-		ybr[y+2][x+0] = rs;
-		ybr[y+2][x+1] = rss;
-		ybr[y+2][x+2] = sss;
-		ybr[y+2][x+3] = sss;
-		ybr[y+3][x+0] = sss;
-		ybr[y+3][x+1] = sss;
-		ybr[y+3][x+2] = sss;
-		ybr[y+3][x+3] = sss;
+	/** Projects weighted left references upward across the block, extending the final left sample. **/
+	static function predFunc4HU(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
+		var left3 = (workspace[y+3][x-1]);
+		var left2 = (workspace[y+2][x-1]);
+		var left1 = (workspace[y+1][x-1]);
+		var left0 = (workspace[y+0][x-1]);
+		var betweenLeft0AndLeft1 = ((left0 + left1 + 1) >> 1);
+		var betweenLeft1AndLeft2 = ((left1 + left2 + 1) >> 1);
+		var betweenLeft2AndLeft3 = ((left2 + left3 + 1) >> 1);
+		var filteredLeft1 = ((left0 + 2*left1 + left2 + 2) >> 2);
+		var filteredLeft2 = ((left1 + 2*left2 + left3 + 2) >> 2);
+		var filteredLeft3 = ((left2 + 2*left3 + left3 + 2) >> 2);
+		var extendedLeft3 = (left3);
+		workspace[y+0][x+0] = betweenLeft0AndLeft1;
+		workspace[y+0][x+1] = filteredLeft1;
+		workspace[y+0][x+2] = betweenLeft1AndLeft2;
+		workspace[y+0][x+3] = filteredLeft2;
+		workspace[y+1][x+0] = betweenLeft1AndLeft2;
+		workspace[y+1][x+1] = filteredLeft2;
+		workspace[y+1][x+2] = betweenLeft2AndLeft3;
+		workspace[y+1][x+3] = filteredLeft3;
+		workspace[y+2][x+0] = betweenLeft2AndLeft3;
+		workspace[y+2][x+1] = filteredLeft3;
+		workspace[y+2][x+2] = extendedLeft3;
+		workspace[y+2][x+3] = extendedLeft3;
+		workspace[y+3][x+0] = extendedLeft3;
+		workspace[y+3][x+1] = extendedLeft3;
+		workspace[y+3][x+2] = extendedLeft3;
+		workspace[y+3][x+3] = extendedLeft3;
 	}
 
-	static function predFunc8DC(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Fills the block with the rounded mean of the available top and left reference samples. **/
+	static function predFunc8DC(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		var sum = (8);
 		for (i in 0...8) {
-			sum += (ybr[y-1][x+i]);
+			sum += (workspace[y-1][x+i]);
 		}
 		for (j in 0...8) {
-			sum += (ybr[y+j][x-1]);
+			sum += (workspace[y+j][x-1]);
 		}
-		var avg = (sum >> 4);
+		var average = (sum >> 4);
 		for (j in 0...8) {
 			for (i in 0...8) {
-				ybr[y+j][x+i] = avg;
+				workspace[y+j][x+i] = average;
 			}
 		}
 	}
 
-	static function predFunc8TM(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
-		var delta0 = -(ybr[y-1][x-1]);
+	/** Adds the matching top and left samples and subtracts their shared corner, clamping to the sample range. **/
+	static function predFunc8TM(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
+		var negativeCorner = -(workspace[y-1][x-1]);
 		for (j in 0...8) {
-			var delta1 = delta0 + (ybr[y+j][x-1]);
+			var relativeLeftSample = negativeCorner + (workspace[y+j][x-1]);
 			for (i in 0...8) {
-				var delta2 = delta1 + (ybr[y-1][x+i]);
-				ybr[y+j][x+i] = clip8(delta2);
+				var predictedSample = relativeLeftSample + (workspace[y-1][x+i]);
+				workspace[y+j][x+i] = clip8(predictedSample);
 			}
 		}
 	}
 
-	static function predFunc8VE(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Extends the top samples down each column. **/
+	static function predFunc8VE(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		for (j in 0...8) {
 			for (i in 0...8) {
-				ybr[y+j][x+i] = ybr[y-1][x+i];
+				workspace[y+j][x+i] = workspace[y-1][x+i];
 			}
 		}
 	}
 
-	static function predFunc8HE(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Extends the left samples across each row. **/
+	static function predFunc8HE(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		for (j in 0...8) {
 			for (i in 0...8) {
-				ybr[y+j][x+i] = ybr[y+j][x-1];
+				workspace[y+j][x+i] = workspace[y+j][x-1];
 			}
 		}
 	}
 
-	static function predFunc8DCTop(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Fills the block with the rounded mean of the left edge because the top edge is missing. **/
+	static function predFunc8DCTop(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		var sum = (4);
 		for (j in 0...8) {
-			sum += (ybr[y+j][x-1]);
+			sum += (workspace[y+j][x-1]);
 		}
-		var avg = (sum >> 3);
+		var average = (sum >> 3);
 		for (j in 0...8) {
 			for (i in 0...8) {
-				ybr[y+j][x+i] = avg;
+				workspace[y+j][x+i] = average;
 			}
 		}
 	}
 
-	static function predFunc8DCLeft(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Fills the block with the rounded mean of the top edge because the left edge is missing. **/
+	static function predFunc8DCLeft(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		var sum = (4);
 		for (i in 0...8) {
-			sum += (ybr[y-1][x+i]);
+			sum += (workspace[y-1][x+i]);
 		}
-		var avg = (sum >> 3);
+		var average = (sum >> 3);
 		for (j in 0...8) {
 			for (i in 0...8) {
-				ybr[y+j][x+i] = avg;
+				workspace[y+j][x+i] = average;
 			}
 		}
 	}
 
-	static function predFunc8DCTopLeft(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Uses the neutral sample value 128 when both reference edges are missing. **/
+	static function predFunc8DCTopLeft(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		for (j in 0...8) {
 			for (i in 0...8) {
-				ybr[y+j][x+i] = 0x80;
+				workspace[y+j][x+i] = 0x80;
 			}
 		}
 	}
 
-	static function predFunc16DC(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Fills the block with the rounded mean of the available top and left reference samples. **/
+	static function predFunc16DC(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		var sum = (16);
 		for (i in 0...16) {
-			sum += (ybr[y-1][x+i]);
+			sum += (workspace[y-1][x+i]);
 		}
 		for (j in 0...16) {
-			sum += (ybr[y+j][x-1]);
+			sum += (workspace[y+j][x-1]);
 		}
-		var avg = (sum >> 5);
+		var average = (sum >> 5);
 		for (j in 0...16) {
 			for (i in 0...16) {
-				ybr[y+j][x+i] = avg;
+				workspace[y+j][x+i] = average;
 			}
 		}
 	}
 
-	static function predFunc16TM(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
-		var delta0 = -(ybr[y-1][x-1]);
+	/** Adds the matching top and left samples and subtracts their shared corner, clamping to the sample range. **/
+	static function predFunc16TM(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
+		var negativeCorner = -(workspace[y-1][x-1]);
 		for (j in 0...16) {
-			var delta1 = delta0 + (ybr[y+j][x-1]);
+			var relativeLeftSample = negativeCorner + (workspace[y+j][x-1]);
 			for (i in 0...16) {
-				var delta2 = delta1 + (ybr[y-1][x+i]);
-				ybr[y+j][x+i] = clip8(delta2);
+				var predictedSample = relativeLeftSample + (workspace[y-1][x+i]);
+				workspace[y+j][x+i] = clip8(predictedSample);
 			}
 		}
 	}
 
-	static function predFunc16VE(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Extends the top samples down each column. **/
+	static function predFunc16VE(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		for (j in 0...16) {
 			for (i in 0...16) {
-				ybr[y+j][x+i] = ybr[y-1][x+i];
+				workspace[y+j][x+i] = workspace[y-1][x+i];
 			}
 		}
 	}
 
-	static function predFunc16HE(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Extends the left samples across each row. **/
+	static function predFunc16HE(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		for (j in 0...16) {
 			for (i in 0...16) {
-				ybr[y+j][x+i] = ybr[y+j][x-1];
+				workspace[y+j][x+i] = workspace[y+j][x-1];
 			}
 		}
 	}
 
-	static function predFunc16DCTop(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Fills the block with the rounded mean of the left edge because the top edge is missing. **/
+	static function predFunc16DCTop(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		var sum = (8);
 		for (j in 0...16) {
-			sum += (ybr[y+j][x-1]);
+			sum += (workspace[y+j][x-1]);
 		}
-		var avg = (sum >> 4);
+		var average = (sum >> 4);
 		for (j in 0...16) {
 			for (i in 0...16) {
-				ybr[y+j][x+i] = avg;
+				workspace[y+j][x+i] = average;
 			}
 		}
 	}
 
-	static function predFunc16DCLeft(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Fills the block with the rounded mean of the top edge because the left edge is missing. **/
+	static function predFunc16DCLeft(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		var sum = (8);
 		for (i in 0...16) {
-			sum += (ybr[y-1][x+i]);
+			sum += (workspace[y-1][x+i]);
 		}
-		var avg = (sum >> 4);
+		var average = (sum >> 4);
 		for (j in 0...16) {
 			for (i in 0...16) {
-				ybr[y+j][x+i] = avg;
+				workspace[y+j][x+i] = average;
 			}
 		}
 	}
 
-	static function predFunc16DCTopLeft(ybr:Array<Array<Int>>, y:Int, x:Int):Void {
+	/** Uses the neutral sample value 128 when both reference edges are missing. **/
+	static function predFunc16DCTopLeft(workspace:Array<Array<Int>>, y:Int, x:Int):Void {
 		for (j in 0...16) {
 			for (i in 0...16) {
-				ybr[y+j][x+i] = 0x80;
+				workspace[y+j][x+i] = 0x80;
 			}
 		}
 	}

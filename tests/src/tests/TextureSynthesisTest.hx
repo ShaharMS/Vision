@@ -10,6 +10,9 @@ import vision.ds.Color;
 import vision.ds.Image;
 import vision.exceptions.TextureSynthesisError;
 
+/**
+	Pattern frequency, alpha preservation and validation in texture synthesis.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class TextureSynthesisTest extends utest.Test {

@@ -9,6 +9,9 @@ import vision.ds.Matrix2D;
 import vision.ds.Rectangle;
 import vision.native.ImageBackend.ImageOperation;
 
+/**
+	Records a deferred image operation and its arguments in batch order. SelectView changes the selection for later commands, while crop and resize change the batch canvas.
+**/
 @:noCompletion
 enum ImageCommand {
 	SelectView(view:Null<ImageView>);

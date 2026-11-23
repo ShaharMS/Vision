@@ -430,15 +430,15 @@ class ImageView {
 
 	/**
 		Creates a translated live view without moving image pixels or modifying this view.
-		Result pixel (x, y) tests source membership at (x - dx, y - dy). The result follows
+		Result pixel (x, y) tests source membership at (x - horizontalOffset, y - verticalOffset). The result follows
 		later source changes, including changes to its bounds.
 
-		@param dx Horizontal offset in pixels; positive moves right.
-		@param dy Vertical offset in pixels; positive moves down.
+		@param horizontalOffset Horizontal offset in pixels; positive moves right.
+		@param verticalOffset Vertical offset in pixels; positive moves down.
 		@return A new view referencing this source; no selection mask is copied here.
 		@throws VisionError When refreshed bounds or translated coordinates overflow Int.
 	**/
-	public function translate(dx:Int, dy:Int):ImageView return combine(Translated(this, dx, dy));
+	public function translate(horizontalOffset:Int, verticalOffset:Int):ImageView return combine(Translated(this, horizontalOffset, verticalOffset));
 
 	/**
 		Creates a scaled live view about image coordinate (0, 0), not the view's center.
@@ -457,6 +457,9 @@ class ImageView {
 		return combine(Scaled(this, scaleX, scaleY));
 	}
 
+	/**
+		Creates a new live composition. The enclosing bounds are derived lazily from the operands.
+	**/
 	function combine(shape:ViewShape):ImageView {
 		final view = new ImageView();
 		view.shape = shape;
@@ -484,9 +487,9 @@ class ImageView {
 		switch shape {
 			case RectangleRegion: return true;
 			case EllipseRegion:
-				final dx = (x + 0.5 - area.x) * 2 / area.width - 1;
-				final dy = (y + 0.5 - area.y) * 2 / area.height - 1;
-				return dx * dx + dy * dy <= 1;
+				final horizontalOffset = (x + 0.5 - area.x) * 2 / area.width - 1;
+				final verticalOffset = (y + 0.5 - area.y) * 2 / area.height - 1;
+				return horizontalOffset * horizontalOffset + verticalOffset * verticalOffset <= 1;
 			case RhombusRegion:
 				return Math.abs((x + 0.5 - area.x) * 2 / area.width - 1)
 					+ Math.abs((y + 0.5 - area.y) * 2 / area.height - 1) <= 1;
@@ -499,8 +502,8 @@ class ImageView {
 			case Intersection(left, right): return left.contains(x, y) && right.contains(x, y);
 			case Difference(left, right): return left.contains(x, y) && !right.contains(x, y);
 			case Complement(source): return !source.contains(x, y);
-			case Translated(source, dx, dy): return source.contains(x - dx, y - dy);
-			case Scaled(source, sx, sy): return source.contains(Math.floor((x + 0.5) / sx), Math.floor((y + 0.5) / sy));
+			case Translated(source, horizontalOffset, verticalOffset): return source.contains(x - horizontalOffset, y - verticalOffset);
+			case Scaled(source, horizontalScale, verticalScale): return source.contains(Math.floor((x + 0.5) / horizontalScale), Math.floor((y + 0.5) / verticalScale));
 		}
 	}
 
@@ -536,8 +539,8 @@ class ImageView {
 			case Intersection(left, right): Intersection(left.snapshot(), right.snapshot());
 			case Difference(left, right): Difference(left.snapshot(), right.snapshot());
 			case Complement(source): Complement(source.snapshot());
-			case Translated(source, dx, dy): Translated(source.snapshot(), dx, dy);
-			case Scaled(source, sx, sy): Scaled(source.snapshot(), sx, sy);
+			case Translated(source, horizontalOffset, verticalOffset): Translated(source.snapshot(), horizontalOffset, verticalOffset);
+			case Scaled(source, horizontalScale, verticalScale): Scaled(source.snapshot(), horizontalScale, verticalScale);
 			default: shape;
 		}
 		copy.generation = generation;
@@ -576,10 +579,13 @@ class ImageView {
 		return cached;
 	}
 
+	/**
+		Synchronizes composite bounds with source revisions. A changed dependency invalidates the compiled membership cache.
+	**/
 	function refresh():Void {
 		final children = switch shape {
-			case Union(a, b), Intersection(a, b), Difference(a, b): [a, b];
-			case Complement(a), Translated(a, _, _), Scaled(a, _, _): [a];
+			case Union(first, second), Intersection(first, second), Difference(first, second): [first, second];
+			case Complement(source), Translated(source, _, _), Scaled(source, _, _): [source];
 			default: return;
 		};
 		final left = children[0].revision;
@@ -587,33 +593,36 @@ class ImageView {
 		if (left == leftRevision && right == rightRevision) return;
 		leftRevision = left;
 		rightRevision = right;
-		final a = children[0].bounds;
+		final firstBounds = children[0].bounds;
 		area = switch shape {
 			case Union(_, _):
-				final b = children[1].bounds;
-				if (a.width == 0 || a.height == 0) b;
-				else if (b.width == 0 || b.height == 0) a;
+				final secondBounds = children[1].bounds;
+				if (firstBounds.width == 0 || firstBounds.height == 0) secondBounds;
+				else if (secondBounds.width == 0 || secondBounds.height == 0) firstBounds;
 				else {
-					final x = Std.int(Math.min(a.x, b.x)), y = Std.int(Math.min(a.y, b.y));
-					checkedBounds(x, y, checkedCoordinate(Math.max(a.x + a.width, b.x + b.width) - x * 1.0),
-						checkedCoordinate(Math.max(a.y + a.height, b.y + b.height) - y * 1.0));
+					final x = Std.int(Math.min(firstBounds.x, secondBounds.x)), y = Std.int(Math.min(firstBounds.y, secondBounds.y));
+					checkedBounds(x, y, checkedCoordinate(Math.max(firstBounds.x + firstBounds.width, secondBounds.x + secondBounds.width) - x * 1.0),
+						checkedCoordinate(Math.max(firstBounds.y + firstBounds.height, secondBounds.y + secondBounds.height) - y * 1.0));
 				}
 			case Intersection(_, _):
-				final b = children[1].bounds;
-				final x = Std.int(Math.max(a.x, b.x)), y = Std.int(Math.max(a.y, b.y));
-				checkedBounds(x, y, Std.int(Math.max(0, Math.min(a.x + a.width, b.x + b.width) - x)),
-					Std.int(Math.max(0, Math.min(a.y + a.height, b.y + b.height) - y)));
-			case Translated(_, dx, dy): checkedBounds(checkedCoordinate(a.x * 1.0 + dx), checkedCoordinate(a.y * 1.0 + dy), a.width, a.height);
-			case Scaled(_, sx, sy):
-				final x = checkedCoordinate(Math.floor(a.x * sx)), y = checkedCoordinate(Math.floor(a.y * sy));
-				checkedBounds(x, y, checkedCoordinate(Math.ceil((a.x + a.width) * sx) - x),
-					checkedCoordinate(Math.ceil((a.y + a.height) * sy) - y));
+				final secondBounds = children[1].bounds;
+				final x = Std.int(Math.max(firstBounds.x, secondBounds.x)), y = Std.int(Math.max(firstBounds.y, secondBounds.y));
+				checkedBounds(x, y, Std.int(Math.max(0, Math.min(firstBounds.x + firstBounds.width, secondBounds.x + secondBounds.width) - x)),
+					Std.int(Math.max(0, Math.min(firstBounds.y + firstBounds.height, secondBounds.y + secondBounds.height) - y)));
+			case Translated(_, horizontalOffset, verticalOffset): checkedBounds(checkedCoordinate(firstBounds.x * 1.0 + horizontalOffset), checkedCoordinate(firstBounds.y * 1.0 + verticalOffset), firstBounds.width, firstBounds.height);
+			case Scaled(_, horizontalScale, verticalScale):
+				final x = checkedCoordinate(Math.floor(firstBounds.x * horizontalScale)), y = checkedCoordinate(Math.floor(firstBounds.y * verticalScale));
+				checkedBounds(x, y, checkedCoordinate(Math.ceil((firstBounds.x + firstBounds.width) * horizontalScale) - x),
+					checkedCoordinate(Math.ceil((firstBounds.y + firstBounds.height) * verticalScale) - y));
 			case Complement(_): area;
-			default: a;
+			default: firstBounds;
 		};
 		invalidate();
 	}
 
+	/**
+		Casts a horizontal ray from the sample point. Each crossing toggles membership, so an odd total is inside.
+	**/
 	static function inContours(rings:Array<Array<Point2D>>, x:Float, y:Float):Bool {
 		var selected = false;
 		for (ring in rings) {
@@ -627,21 +636,33 @@ class ImageView {
 		return selected;
 	}
 
+	/**
+		Checks half-open rectangle membership without applying any shape mask.
+	**/
 	static inline function inside(bounds:Rectangle, x:Int, y:Int):Bool {
 		return x >= bounds.x && y >= bounds.y && x < bounds.x + bounds.width && y < bounds.y + bounds.height;
 	}
 
+	/**
+		Converts a finite value in signed Int range to an integer, or raises a view error.
+	**/
 	static function checkedCoordinate(value:Float):Int {
 		if (!Math.isFinite(value) || value < -2147483648.0 || value > 2147483647.0) throw invalid("View coordinates overflow");
 		return Std.int(value);
 	}
 
+	/**
+		Builds the bounds after validating dimensions and exclusive edges.
+	**/
 	static function checkedBounds(x:Int, y:Int, width:Int, height:Int):Rectangle {
 		if (width < 0 || height < 0 || x * 1.0 + width > 0x7fffffff || y * 1.0 + height > 0x7fffffff)
 			throw invalid("Invalid view bounds");
 		return {x: x, y: y, width: width, height: height};
 	}
 
+	/**
+		Creates the shared error type for invalid selection geometry or mutation.
+	**/
 	static function invalid(message:String):VisionError return new VisionError(message, "Image view");
 
 	function get_revision():Int { refresh(); return generation; }

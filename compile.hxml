@@ -1,3 +1,4 @@
+# Builds the browser demonstration. Use test.hxml for the authored suite.
 --class-path src
 --main VisionMain
 

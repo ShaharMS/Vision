@@ -9,6 +9,9 @@ import vision.helpers.VisionThread;
 import sys.thread.Lock;
 #end
 
+/**
+	Job execution and completion or failure callback behavior.
+**/
 @:access(vision.helpers.VisionThread)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
@@ -143,6 +146,9 @@ class VisionThreadTest extends utest.Test {
 		Assert.equals(0, doneCalls);
 	}
 
+	/**
+		Waits for a job outcome before checking recorded state and callbacks.
+	**/
 	function waitForResolution(subject:VisionThread):Void {
 		#if sys
 		var attempts = 0;

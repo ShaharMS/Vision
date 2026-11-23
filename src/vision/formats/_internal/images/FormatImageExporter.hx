@@ -12,6 +12,9 @@ import format.png.Data;
 import format.bmp.Writer as BmpWriter;
 import format.bmp.Tools as BmpTools;
 
+/**
+	Encodes Vision images as PNG or BMP using the optional format library.
+**/
 @:access(vision.ds.Image)
 class FormatImageExporter {
     
@@ -101,16 +104,17 @@ class FormatImageExporter {
 			offset += length;
 		} while (offset < input.length);
 
-		var a = 1;
-		var b = 0;
+		// Adler-32 stores the byte sum and its cumulative sum modulo 65521.
+		var byteSum = 1;
+		var cumulativeSum = 0;
 		for (index in 0...input.length) {
-			a = (a + input.get(index)) % 65521;
-			b = (b + a) % 65521;
+			byteSum = (byteSum + input.get(index)) % 65521;
+			cumulativeSum = (cumulativeSum + byteSum) % 65521;
 		}
-		output.writeByte((b >>> 8) & 0xFF);
-		output.writeByte(b & 0xFF);
-		output.writeByte((a >>> 8) & 0xFF);
-		output.writeByte(a & 0xFF);
+		output.writeByte((cumulativeSum >>> 8) & 0xFF);
+		output.writeByte(cumulativeSum & 0xFF);
+		output.writeByte((byteSum >>> 8) & 0xFF);
+		output.writeByte(byteSum & 0xFF);
 		return output.getBytes();
 	}
 	#end

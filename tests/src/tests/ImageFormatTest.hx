@@ -3,6 +3,9 @@ package tests;
 import utest.Assert;
 import vision.ds.ImageFormat;
 
+/**
+	String-to-format selection and its default fallback.
+**/
 @:access(vision.ds.ImageFormat)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

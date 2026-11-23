@@ -7,10 +7,16 @@ import vision.algorithms.ImageHashing;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Average and perceptual hash results across gradient, tiny and checkerboard images.
+**/
 @:access(vision.algorithms.ImageHashing)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ImageHashingTest extends utest.Test {
+	/**
+		Builds an opaque uniform raster for hashing checks.
+	**/
 	function uniformGrayImage(size:Int, value:Int):Image {
 		return new Image(size, size, Color.fromRGBA(value, value, value, 255));
 	}

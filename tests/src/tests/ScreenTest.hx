@@ -28,9 +28,13 @@ import vision.ds.Screen;
 import vision.ds.ImageView;
 #end
 
+/**
+	Offscreen raster behavior, browser rendering and conditional native window presentation.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ScreenTest extends utest.Test {
+	/** Checks overlap and newly exposed pixels, and verifies that capture returns an independent copy. **/
 	@:visionTestId("vision.ds.Screen.setBounds#offscreen")
 	function test_setBounds__preservesOffscreenDrawing():Void {
 		final screen = new Screen(3, 4, 6, 5, {offscreen: true});
@@ -58,6 +62,7 @@ class ScreenTest extends utest.Test {
 		Assert.equals(false, screen.poll());
 	}
 
+	/** Checks frame timing where blocking is supported and verifies that repeated closes dispatch one callback. **/
 	@:visionTestId("vision.ds.Screen.poll#offscreen")
 	function test_poll__offscreenCompletesOnEveryTarget():Void {
 		final screen = Screen.open(0, 0, 4, 4, {offscreen: true, frameRate: 50});
@@ -76,36 +81,44 @@ class ScreenTest extends utest.Test {
 	}
 
 	#if vision_browser_tests
+	/** Exercises direct drawing using the software canvas renderer. **/
 	@:visionTestId("vision.ds.Screen.draw#canvas2d")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_draw__canvas2d()
 		drawing(false);
 
+	/** Exercises direct drawing with WebGL preferred. **/
 	@:visionTestId("vision.ds.Screen.draw#webgl")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_draw__webgl()
 		drawing(true);
 
+	/** Checks browser frame and draw callbacks with the software canvas renderer. **/
 	@:visionTestId("vision.ds.Screen.onFirstDraw#canvas2d")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_onFirstDraw__canvas2d(async:Async)
 		finishAsync(screen(false), async);
 
+	/** Checks browser frame and draw callbacks with WebGL preferred. **/
 	@:visionTestId("vision.ds.Screen.onFirstDraw#webgl")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_onFirstDraw__webgl(async:Async)
 		finishAsync(screen(true), async);
 
+	/** Checks browser frame cadence and observes close through the test runner’s asynchronous callback. **/
 	@:visionTestId("vision.ds.Screen.poll#browserFrameWait")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_poll__browserFrameWait(async:Async)
 		frameWait(async);
 
+	/**
+		Connects the browser check’s Promise outcome to the test runner.
+	**/
 	function finishAsync(result:Promise<Bool>, async:Async):Void {
 		result.then(_ -> async.done(), error -> {
 			Assert.fail(Std.string(error));
@@ -113,6 +126,7 @@ class ScreenTest extends utest.Test {
 		});
 	}
 
+	/** Checks that canvas import restores the exported dimensions and packed pixels. **/
 	@:visionTestId("vision.ds.Screen.draw#canvasRoundTrip")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
@@ -127,6 +141,9 @@ class ScreenTest extends utest.Test {
 			"Canvas conversion changed the image");
 	}
 
+	/**
+		Opens a browser Screen and checks geometry, its first-draw callback, pixels across frames, and disposal.
+	**/
 	function screen(preferGpu:Bool):Promise<Bool> {
 		return new Promise((resolve, reject) -> {
 			final screen = new Screen(3, 4, 5, 6, {preferGpu: preferGpu});
@@ -146,6 +163,9 @@ class ScreenTest extends utest.Test {
 			Assert.equals(0, firstDraws);
 			screen.draw(image, 1, 2);
 			Assert.equals(1, firstDraws);
+			/**
+				Checks one stage of the expected two-frame drawing sequence and cleans up on success or failure.
+			**/
 			function nextFrame(_:Float):Void {
 				try {
 					Assert.isTrue(screen.processEvents());
@@ -172,6 +192,9 @@ class ScreenTest extends utest.Test {
 		});
 	}
 
+	/**
+		Checks the browser frame timing behavior using the asynchronous test runner.
+	**/
 	function frameWait(async:Async):Void {
 		final screen = Screen.open(3, 4, 5, 6, {preferGpu: false});
 		final canvas:CanvasElement = cast Browser.document.body.lastElementChild;
@@ -193,6 +216,7 @@ class ScreenTest extends utest.Test {
 		});
 	}
 
+	/** Checks a multi-pass batch on a WebGL image and verifies that commit preserves the source. **/
 	@:visionTestId("vision.ds.Image.accelerate#webgl")
 	@:access(vision.ds.Image)
 	function test_accelerate__webgl():Void {
@@ -205,6 +229,7 @@ class ScreenTest extends utest.Test {
 		Assert.equals(0x80204060, source.getPixel(0, 0));
 	}
 
+	/** Checks canvas geometry and retained pixels after resizing with each renderer preference. **/
 	@:visionTestId("vision.ds.Screen.setBounds#browser")
 	function test_setBounds__preservesBrowserDrawing():Void {
 		for (preferGpu in [false, true]) {
@@ -222,6 +247,7 @@ class ScreenTest extends utest.Test {
 		}
 	}
 
+	/** Counts actual WebGL draws and verifies the pixels survive releasing the renderer binding. **/
 	@:visionTestId("vision.ds.Screen.attach#preservesDevicePixels")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
@@ -237,12 +263,12 @@ class ScreenTest extends utest.Test {
 		Vision.grayscale(expected, true);
 		Assert.isFalse(!renderer.attach(image) || !image.isGpuBacked, "The image could not attach to WebGL");
 
-		final gl = canvas.getContextWebGL2();
-		final draws:Dynamic = gl.drawArrays;
+		final graphicsContext = canvas.getContextWebGL2();
+		final draws:Dynamic = graphicsContext.drawArrays;
 		var passes = 0;
-		Syntax.code("{0}.drawArrays = (mode, first, count) => {1}(mode, first, count)", gl, function(mode:Int, first:Int, count:Int) {
+		Syntax.code("{0}.drawArrays = (mode, first, count) => {1}(mode, first, count)", graphicsContext, function(mode:Int, first:Int, count:Int) {
 			passes++;
-			Syntax.code("{0}.call({1}, {2}, {3}, {4})", draws, gl, mode, first, count);
+			Syntax.code("{0}.call({1}, {2}, {3}, {4})", draws, graphicsContext, mode, first, count);
 		});
 		Vision.invert(image);
 		Vision.grayscale(image, true);
@@ -271,6 +297,9 @@ class ScreenTest extends utest.Test {
 		Assert.isFalse(retained.isGpuBacked || retained.getPixel(0, 0) != 0xFF000000, "Disposing the renderer did not preserve a pending image");
 	}
 
+	/**
+		Checks pixels produced by the selected browser drawing backend.
+	**/
 	function drawing(webGl:Bool) {
 		final canvas = Browser.document.createCanvasElement();
 		canvas.width = 3;
@@ -304,6 +333,9 @@ class ScreenTest extends utest.Test {
 		renderer.dispose();
 	}
 
+	/**
+		Checks inversion against a reference image and verifies that source pixels survive the draw.
+	**/
 	function inverted(renderer:CanvasRenderer, webGl:Bool, sprite:Image):Void {
 		final original = sprite.getPixel(0, 0);
 		final expected = Vision.invert(sprite.clone());
@@ -324,6 +356,9 @@ class ScreenTest extends utest.Test {
 		expectPixel(renderer.canvas, webGl, 1, 0, [255, 0, 255, 255]);
 	}
 
+	/**
+		Reads back a canvas pixel. Converts image y to the WebGL framebuffer’s vertical origin before comparing channels.
+	**/
 	function expectPixel(canvas:CanvasElement, webGl:Bool, x:Int, y:Int, expected:Array<Int>) {
 		final pixel = if (webGl) {
 			final rgba = new Uint8Array(4);
@@ -338,6 +373,7 @@ class ScreenTest extends utest.Test {
 		}
 	}
 	#elseif (windows && ((cpp && !cppia) || (hl && vision_hashlink_screen)))
+	/** Checks Windows framebuffer pixels, resizing, presentation and window mode changes. **/
 	@:visionTestId("vision.ds.Screen.draw#desktopPixels")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
@@ -371,6 +407,7 @@ class ScreenTest extends utest.Test {
 		screen.dispose();
 	}
 
+	/** Checks that clear and empty draws do not trigger the callback, then draws two frames and expects one callback. **/
 	@:visionTestId("vision.ds.Screen.onFirstDraw#desktop")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
@@ -395,6 +432,7 @@ class ScreenTest extends utest.Test {
 		Assert.isFalse(frames != 2 || firstDraws != 1 || screen.poll(), "Screen lifecycle did not match the caller's loop");
 	}
 
+	/** Measures the second frame interval and verifies that disposal stops polling and event processing. **/
 	@:visionTestId("vision.ds.Screen.poll#desktopFrameWait")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
@@ -413,6 +451,7 @@ class ScreenTest extends utest.Test {
 		Assert.isFalse(screen.poll() || screen.processEvents(), "Disposed screen reported ready");
 	}
 	#elseif (cpp && !cppia && (mac || vision_vulkan) && vision_screen_tests)
+	/** Opens a native window, exercises frame cadence and presentation, and checks resize and close behavior. **/
 	@:visionTestId("vision.ds.Screen.draw#nativeSwapchain")
 	@:access(vision.ds.Screen)
 	#if mac
@@ -469,6 +508,9 @@ class ScreenTest extends utest.Test {
 	#end
 
 	#if (vision_screen_tests && ((cpp && !cppia && (windows || mac || vision_vulkan)) || (hl && windows && vision_hashlink_screen)))
+	/**
+		Returns the number of native image readbacks reported by the target device.
+	**/
 	static function deviceReadbacks():Int {
 		#if hl
 		return vision.native.windows.HashLinkWindows.readbackCount();
@@ -481,6 +523,9 @@ class ScreenTest extends utest.Test {
 		#end
 	}
 
+	/**
+		Exercises native frame compositing, device updates and captured pixel correctness.
+	**/
 	static function exerciseNativePixels(screen:Screen, backend:vision.native.desktop.DesktopScreenBackend):Void {
 		final source = new Image(4, 4, 0xff543210);
 		final readbacks = deviceReadbacks();

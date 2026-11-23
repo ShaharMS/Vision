@@ -7,19 +7,34 @@ import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.Process;
 
+/**
+	Compile-time setup for Vulkan on Linux. Detects windowing dependencies and supplies hxcpp build metadata for the available backends.
+**/
 class VulkanBuild {
+	/**
+		Checks for X11 through pkg-config.
+	**/
 	public static function supportsX11():Bool return pkgConfig(["--exists", "x11"]) != null;
 
+	/**
+		Finds the Wayland protocols data directory when the client library and stable XDG shell XML are available.
+	**/
 	public static function waylandProtocols():Null<String> {
 		if (pkgConfig(["--exists", "wayland-client"]) == null) return null;
 		final data = pkgConfig(["--variable=pkgdatadir", "wayland-protocols"]);
 		return data != null && FileSystem.exists(Path.join([data, "stable/xdg-shell/xdg-shell.xml"])) ? data : null;
 	}
 
+	/**
+		Requires Vulkan and at least one supported Linux window system.
+	**/
 	public static function hasSdk():Bool {
 		return pkgConfig(["--exists", "vulkan"]) != null && (supportsX11() || waylandProtocols() != null);
 	}
 
+	/**
+		Adds the native include directory, dependencies and linker flags. Generates Wayland client bindings when the protocol definitions are available.
+	**/
 	public static function configure():Array<haxe.macro.Expr.Field> {
 		final directory = Path.directory(FileSystem.absolutePath(Context.resolvePath("vision/native/linux/VulkanDevice.hpp")));
 		final escaped = StringTools.htmlEscape(directory, true);
@@ -55,6 +70,9 @@ class VulkanBuild {
 		return Context.getBuildFields();
 	}
 
+	/**
+		Runs a package-config query and returns trimmed output for a successful result, or null when unavailable.
+	**/
 	static function pkgConfig(args:Array<String>):Null<String> {
 		try {
 			final probe = new Process("pkg-config", args);
@@ -67,6 +85,9 @@ class VulkanBuild {
 		}
 	}
 
+	/**
+		Runs the Wayland protocol scanner for a header or C source and reports a compile-time error if generation fails.
+	**/
 	static function scan(mode:String, input:String, output:String):Void {
 		final scanner = pkgConfig(["--variable=wayland_scanner", "wayland-scanner"]);
 		if (Sys.command(scanner == null || scanner == "" ? "wayland-scanner" : scanner, [mode, input, output]) != 0)

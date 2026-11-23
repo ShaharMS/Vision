@@ -29,6 +29,9 @@
  */
 package vision.formats._internal.images.jpeg;
 
+/**
+	Raster dimensions, quality setting, and four-byte pixel data passed to the JPEG encoder.
+**/
 typedef JpegData = {
 	var width : Int;
 	var height : Int;

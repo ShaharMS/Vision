@@ -2,7 +2,12 @@ package vision.formats._internal.images.webp;
 
 import vision.exceptions.ImageLoadingFailed;
 
-/** Canonical VP8L prefix codes. Single-symbol trees consume no bits. **/
+/**
+	Decodes canonical prefix symbols for VP8L. Symbol lengths determine codes:
+	shorter codes come first, and symbols of the same length retain alphabet
+	order. Decoding accumulates bits until the code reaches a valid interval.
+	A one-symbol tree returns its symbol without consuming a code.
+**/
 @:noCompletion
 class WebpPrefix {
 	static final order = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
@@ -13,6 +18,9 @@ class WebpPrefix {
 	final start:Array<Int> = [];
 	final symbols:Array<Int> = [];
 
+	/**
+		Builds the decode structure from symbol lengths and validates the available code space.
+	**/
 	public function new(lengths:Array<Int>) {
 		final counts = [for (_ in 0...16) 0];
 		for (length in lengths) counts[length]++;
@@ -36,6 +44,9 @@ class WebpPrefix {
 		if (code != 65536) throw invalid();
 	}
 
+	/**
+		Reads the next symbol from the given lossless WebP bitstream.
+	**/
 	public function symbol(bits:WebpBits):Int {
 		if (symbols.length == 1) return symbols[0];
 		var code = 0;
@@ -46,6 +57,9 @@ class WebpPrefix {
 		throw invalid();
 	}
 
+	/**
+		Reads either a simple symbol list or a secondary prefix tree describing the main tree’s code lengths.
+	**/
 	public static function read(bits:WebpBits, alphabet:Int):WebpPrefix {
 		final lengths = [for (_ in 0...alphabet) 0];
 		if (bits.read(1) == 1) {
@@ -85,5 +99,8 @@ class WebpPrefix {
 		return new WebpPrefix(lengths);
 	}
 
+	/**
+		Creates an error for an invalid prefix encoding.
+	**/
 	static inline function invalid():ImageLoadingFailed return new ImageLoadingFailed(WEBP, "Invalid lossless WebP prefix tree.");
 }

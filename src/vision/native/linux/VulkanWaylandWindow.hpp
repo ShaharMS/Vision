@@ -6,6 +6,7 @@
 #include <poll.h>
 
 namespace vision_vulkan {
+/// Owns a Wayland connection and XDG shell objects. The compositor chooses position and negotiates drawable size.
 class WaylandWindow final : public WindowSystem {
     wl_display* display = nullptr;
     wl_compositor* compositor = nullptr;
@@ -18,6 +19,7 @@ class WaylandWindow final : public WindowSystem {
     VkExtent2D requested{}, configured{}, pending{}, geometry{};
     bool configuredState = false, pendingState = false, minimized = false;
 
+    /// Binds required interfaces advertised by the registry.
     static void global(void* data, wl_registry* registry, uint32_t name, const char* interface, uint32_t) {
         auto& window = *static_cast<WaylandWindow*>(data);
         if (std::strcmp(interface, wl_compositor_interface.name) == 0)
@@ -29,6 +31,7 @@ class WaylandWindow final : public WindowSystem {
                 wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, 1));
     }
 
+    /// Records the compositor’s requested size and the active window state.
     static void configureToplevel(void* data, xdg_toplevel*, int32_t width, int32_t height, wl_array* states) {
         auto& window = *static_cast<WaylandWindow*>(data);
         window.pending = {uint32_t(std::max(0, width)), uint32_t(std::max(0, height))};
@@ -39,6 +42,7 @@ class WaylandWindow final : public WindowSystem {
                 window.pendingState = true;
     }
 
+    /// Acknowledges the XDG configure serial before attaching another frame.
     static void configureSurface(void* data, xdg_surface* shellSurface, uint32_t serial) {
         auto& window = *static_cast<WaylandWindow*>(data);
         xdg_surface_ack_configure(shellSurface, serial);
@@ -48,10 +52,12 @@ class WaylandWindow final : public WindowSystem {
         window.repaint = true;
     }
 
+    /// Marks the window closed on the compositor’s close request.
     static void closeToplevel(void* data, xdg_toplevel*) {
         static_cast<WaylandWindow*>(data)->closed = true;
     }
 
+    /// Destroys the decoration and role objects without disconnecting Wayland.
     void destroyToplevel() {
         if (decoration) zxdg_toplevel_decoration_v1_destroy(decoration);
         if (toplevel) xdg_toplevel_destroy(toplevel);
@@ -66,6 +72,7 @@ class WaylandWindow final : public WindowSystem {
         configuredState = pendingState = false;
     }
 
+    /// Creates the XDG role objects and waits for the initial configure handshake.
     bool map(int mode) {
         surface = wl_compositor_create_surface(compositor);
         if (!surface) return false;
@@ -96,6 +103,7 @@ class WaylandWindow final : public WindowSystem {
         return mapped && !closed;
     }
 
+    /// Sends the Wayland role request corresponding to the presentation mode.
     void applyMode(int mode) {
         if (mode == 3) {
             xdg_toplevel_unset_maximized(toplevel);
@@ -116,6 +124,7 @@ public:
         if (display) wl_display_disconnect(display);
     }
 
+    /// Creates the native window objects and starts managing their lifetime.
     bool open(int, int, int width, int height, bool visible) override {
         requested = {uint32_t(width), uint32_t(height)};
         display = wl_display_connect(nullptr);
@@ -134,6 +143,7 @@ public:
         return !visible || map(0);
     }
 
+    /// Creates a Vulkan surface tied to the owned native window.
     VkSurfaceKHR createSurface(VkInstance instance) override {
         VkWaylandSurfaceCreateInfoKHR info{VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR};
         info.display = display;
@@ -142,17 +152,20 @@ public:
         return vkCreateWaylandSurfaceKHR(instance, &info, nullptr, &result) == VK_SUCCESS ? result : VK_NULL_HANDLE;
     }
 
+    /// Returns the current drawable extent in pixels.
     VkExtent2D drawableSize() const override {
         if (!mapped) return {};
         return {configured.width ? configured.width : requested.width, configured.height ? configured.height : requested.height};
     }
 
+    /// Updates Wayland surface geometry before attaching a drawable.
     void preparePresent(VkExtent2D extent) override {
         if (geometry.width == extent.width && geometry.height == extent.height) return;
         xdg_surface_set_window_geometry(shellSurface, 0, 0, extent.width, extent.height);
         geometry = extent;
     }
 
+    /// Processes pending platform events and updates visibility, redraw, and close state.
     bool poll() override {
         if (closed) return false;
         while (wl_display_prepare_read(display) != 0)
@@ -173,6 +186,7 @@ public:
         return wl_display_dispatch_pending(display) >= 0 && !closed;
     }
 
+    /// Updates requested client dimensions and placement where the platform allows it.
     bool setBounds(int, int, int width, int height) override {
         requested = {uint32_t(width), uint32_t(height)};
         if (!configuredState) configured = {};
@@ -182,6 +196,7 @@ public:
 
     bool needsRemap() const override { return minimized; }
 
+    /// Requests the platform-specific change in visibility or window state.
     bool setMode(int mode) override {
         if (mode == 1) {
             if (toplevel) xdg_toplevel_set_minimized(toplevel);
@@ -198,6 +213,7 @@ public:
         return wl_display_flush(display) >= 0 || errno == EAGAIN;
     }
 
+    /// Requests the platform closure path.
     void requestClose() override { closeToplevel(this, toplevel); }
 
     VkPresentModeKHR preferredPresentMode() const override { return VK_PRESENT_MODE_MAILBOX_KHR; }

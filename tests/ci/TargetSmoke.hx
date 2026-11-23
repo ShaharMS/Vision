@@ -1,7 +1,13 @@
 import vision.Vision;
 import vision.ds.Image;
 
+/**
+	Small cross-target smoke for image construction, inversion and optional Flash shape conversion.
+**/
 class TargetSmoke {
+	/**
+		Verifies dimensions and an inverted pixel. Flash also draws and captures the implicit Shape conversion and shows a colored status marker.
+	**/
 	static function main() {
 		final image = new Image(3, 2, 0xFFFF0000);
 		image.setPixel(2, 1, 0xFF00FF00);

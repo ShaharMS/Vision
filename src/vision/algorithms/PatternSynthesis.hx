@@ -5,16 +5,28 @@ import vision.ds.Image;
 import vision.native.portable.CpuImage;
 import vision.exceptions.PatternSynthesisError;
 
+/**
+	A distinct sample patch, its four overlap keys, and the number of times it occurs.
+**/
 private typedef Pattern = {
 	final pixels:Array<Color>;
 	final edges:Array<String>;
 	var frequency:Int;
 }
 
-/** Overlapping-pattern synthesis from a sample image. **/
+/**
+	Generates a larger image from overlapping square patterns learned from a sample.
+	Neighboring placements must agree throughout their shared strip of pixels.
+	The solver repeatedly chooses an uncertain location, samples a compatible pattern
+	by frequency, and removes conflicting options from nearby locations. If a
+	location loses allPatternIndices options, the solver restarts from a fresh grid.
+**/
 class PatternSynthesis {
 	static final offsets = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
+	/**
+		Returns a new output raster. Pattern size must fit both images, and attempts limits how many fresh solves may run. Raises PatternSynthesisError on invalid dimensions, excessive candidate storage, or exhausted attempts.
+	**/
 	public static function synthesize(sample:Image, width:Int, height:Int, patternSize:Int = 2, attempts:Int = 8):Image {
 		if (patternSize < 1 || attempts < 1 || patternSize > sample.width || patternSize > sample.height
 			|| patternSize > width || patternSize > height)
@@ -38,24 +50,27 @@ class PatternSynthesis {
 					final pixels = patterns[domains[y * columns + x][0]].pixels;
 					final patchWidth = x == columns - 1 ? patternSize : 1;
 					final patchHeight = y == rows - 1 ? patternSize : 1;
-					for (dy in 0...patchHeight)
-						for (dx in 0...patchWidth)
-							result.setUnsafePixel(x + dx, y + dy, pixels[dy * patternSize + dx]);
+					for (rowOffset in 0...patchHeight)
+						for (columnOffset in 0...patchWidth)
+							result.setUnsafePixel(x + columnOffset, y + rowOffset, pixels[rowOffset * patternSize + columnOffset]);
 				}
 			return result;
 		}
 		throw new PatternSynthesisError("Pattern constraints could not be satisfied in the requested attempts.");
 	}
 
+	/**
+		Collects distinct square patches, counts repeated occurrences, and records matching keys for their four overlap strips.
+	**/
 	static function learn(sample:Image, size:Int):Array<Pattern> {
 		final patterns = [];
 		final byPixels = new Map<String, Pattern>();
 		for (y in 0...(sample.height - size + 1))
 			for (x in 0...(sample.width - size + 1)) {
 				final pixels = [];
-				for (dy in 0...size)
-					for (dx in 0...size)
-						pixels.push(sample.getUnsafePixel(x + dx, y + dy));
+				for (rowOffset in 0...size)
+					for (columnOffset in 0...size)
+						pixels.push(sample.getUnsafePixel(x + columnOffset, y + rowOffset));
 				final key = pixels.join(",");
 				final known = byPixels.get(key);
 				if (known != null) {
@@ -63,13 +78,13 @@ class PatternSynthesis {
 					continue;
 				}
 				final edges = [[], [], [], []];
-				for (dy in 0...size)
-					for (dx in 0...size) {
-						final color = pixels[dy * size + dx];
-						if (dx > 0) edges[0].push(color);
-						if (dy > 0) edges[1].push(color);
-						if (dx < size - 1) edges[2].push(color);
-						if (dy < size - 1) edges[3].push(color);
+				for (rowOffset in 0...size)
+					for (columnOffset in 0...size) {
+						final color = pixels[rowOffset * size + columnOffset];
+						if (columnOffset > 0) edges[0].push(color);
+						if (rowOffset > 0) edges[1].push(color);
+						if (columnOffset < size - 1) edges[2].push(color);
+						if (rowOffset < size - 1) edges[3].push(color);
 					}
 				final pattern:Pattern = {pixels: pixels, edges: [for (edge in edges) edge.join(",")], frequency: 1};
 				patterns.push(pattern);
@@ -78,9 +93,12 @@ class PatternSynthesis {
 		return patterns;
 	}
 
+	/**
+		Tracks the possible patterns at each output position. Chooses the smallest weighted entropy, collapses that position by frequency, and propagates the consequences. Returns null on contradiction.
+	**/
 	static function solve(patterns:Array<Pattern>, width:Int, height:Int):Null<Array<Array<Int>>> {
-		final all = [for (i in 0...patterns.length) i];
-		final domains = [for (_ in 0...width * height) all];
+		final allPatternIndices = [for (i in 0...patterns.length) i];
+		final domains = [for (_ in 0...width * height) allPatternIndices];
 		final initial = [for (i in 0...domains.length) i];
 		if (!propagate(patterns, domains, width, height, initial)) return null;
 
@@ -92,8 +110,8 @@ class PatternSynthesis {
 				if (domain.length < 2) continue;
 				var total = 0.0;
 				var weightedLog = 0.0;
-				for (id in domain) {
-					final weight = patterns[id].frequency;
+				for (patternIndex in domain) {
+					final weight = patterns[patternIndex].frequency;
 					total += weight;
 					weightedLog += weight * Math.log(weight);
 				}
@@ -106,12 +124,12 @@ class PatternSynthesis {
 			if (cell < 0) return domains;
 			final domain = domains[cell];
 			var total = 0.0;
-			for (id in domain) total += patterns[id].frequency;
-			var ticket = Math.random() * total;
-			for (id in domain) {
-				ticket -= patterns[id].frequency;
-				if (ticket < 0) {
-					domains[cell] = [id];
+			for (patternIndex in domain) total += patterns[patternIndex].frequency;
+			var patternDraw = Math.random() * total;
+			for (patternIndex in domain) {
+				patternDraw -= patterns[patternIndex].frequency;
+				if (patternDraw < 0) {
+					domains[cell] = [patternIndex];
 					break;
 				}
 			}
@@ -119,21 +137,24 @@ class PatternSynthesis {
 		}
 	}
 
+	/**
+		Rechecks neighbors of changed positions until no more candidates can be removed. Returns false if any position has no compatible pattern.
+	**/
 	static function propagate(patterns:Array<Pattern>, domains:Array<Array<Int>>, width:Int, height:Int, pending:Array<Int>):Bool {
 		while (pending.length > 0) {
 			final cell = pending.pop();
 			final x = cell % width;
 			final y = Std.int(cell / width);
 			for (direction in 0...4) {
-				final nx = x + offsets[direction][0];
-				final ny = y + offsets[direction][1];
-				if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-				final neighbor = ny * width + nx;
+				final neighborX = x + offsets[direction][0];
+				final neighborY = y + offsets[direction][1];
+				if (neighborX < 0 || neighborY < 0 || neighborX >= width || neighborY >= height) continue;
+				final neighbor = neighborY * width + neighborX;
 				final supports = new Map<String, Bool>();
-				for (id in domains[cell]) supports.set(patterns[id].edges[direction], true);
+				for (patternIndex in domains[cell]) supports.set(patterns[patternIndex].edges[direction], true);
 				final opposite = (direction + 2) % 4;
 				final previous = domains[neighbor];
-				final next = [for (id in previous) if (supports.exists(patterns[id].edges[opposite])) id];
+				final next = [for (patternIndex in previous) if (supports.exists(patterns[patternIndex].edges[opposite])) patternIndex];
 				if (next.length == 0) return false;
 				if (next.length == previous.length) continue;
 				domains[neighbor] = next;

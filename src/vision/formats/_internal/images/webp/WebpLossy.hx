@@ -7,11 +7,17 @@ import vision.ds.Image;
 /** Decodes a WebP VP8 payload and its optional ALPH chunk. **/
 @:noCompletion
 class WebpLossy {
+	/**
+		Decodes a VP8 key frame with an optional ALPH chunk. Without ALPH, output pixels are opaque.
+	**/
 	public static function read(bytes:ByteArray, ?alpha:ByteArray):Image {
 		final decoder = new Vp8Decoder(bytes);
 		return decoder.read(alpha == null ? null : readAlpha(alpha, decoder.width, decoder.height));
 	}
 
+	/**
+		Reads raw or lossless-coded alpha samples, then reverses the selected predictor before returning the row-major alpha plane. Predictor sums wrap back into the unsigned byte range.
+	**/
 	static function readAlpha(alpha:ByteArray, width:Int, height:Int):ByteArray {
 		if (alpha.length < 1) throw WebpContainer.invalid("Empty WebP alpha chunk.");
 		final flags = alpha[0];

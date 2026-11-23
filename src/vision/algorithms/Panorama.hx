@@ -8,20 +8,35 @@ import vision.ds.Point2D;
 import vision.ds.specifics.HarrisCornerOptions;
 import vision.exceptions.PanoramaError;
 
+/**
+	A detected image point and its normalized neighborhood used for feature matching.
+**/
 private typedef Feature = {
 	final point:IntPoint2D;
 	final patch:Array<Float>;
 }
 
+/**
+	Corresponding feature points in two adjacent images.
+**/
 private typedef Match = {
 	final source:IntPoint2D;
 	final target:IntPoint2D;
 }
 
-/** Registers and blends an ordered sequence of overlapping images. **/
+/**
+	Joins images supplied in overlap order. Detect corners, compare normalized
+	brightness patches, and keep mutually consistent matches between neighbors.
+	Random four-point fits estimate a perspective transform while rejecting
+	outliers. Compose the transforms into the first image's coordinate space,
+	then weight overlapping pixels by opacity and distance from image edges.
+**/
 class Panorama {
 	static inline var PATCH_RADIUS = 4;
 
+	/**
+		Returns a panorama from nonempty, ordered overlapping images. A single input is cloned. Raises PanoramaError if a neighboring pair cannot be aligned or output bounds cannot be rendered.
+	**/
 	public static function stitch(images:Array<Image>):Image {
 		if (images.length == 0) throw new PanoramaError("Provide at least one panorama image.");
 		for (image in images)
@@ -42,6 +57,9 @@ class Panorama {
 		return blend(images, transforms);
 	}
 
+	/**
+		Detects corners and builds normalized local intensity patches for comparison.
+	**/
 	static function describe(image:Image):Array<Feature> {
 		final options = new HarrisCornerOptions();
 		options.borderMargin = PATCH_RADIUS;
@@ -52,9 +70,9 @@ class Panorama {
 		for (point in Harris.detectCorners(image, options)) {
 			final patch = [];
 			var total = 0.0;
-			for (dy in -PATCH_RADIUS...PATCH_RADIUS + 1)
-				for (dx in -PATCH_RADIUS...PATCH_RADIUS + 1) {
-					final color = image.getUnsafePixel(point.x + dx, point.y + dy);
+			for (verticalError in -PATCH_RADIUS...PATCH_RADIUS + 1)
+				for (horizontalError in -PATCH_RADIUS...PATCH_RADIUS + 1) {
+					final color = image.getUnsafePixel(point.x + horizontalError, point.y + verticalError);
 					final value = 0.299 * color.red + 0.587 * color.green + 0.114 * color.blue;
 					patch.push(value);
 					total += value;
@@ -73,6 +91,9 @@ class Panorama {
 		return features;
 	}
 
+	/**
+		Compares a feature against candidate patches by squaredError distance. Returns the best index only when its score is sufficiently below the second-best score.
+	**/
 	static function nearest(feature:Feature, choices:Array<Feature>):Int {
 		var best = -1;
 		var first = Math.POSITIVE_INFINITY;
@@ -95,6 +116,9 @@ class Panorama {
 		return first < 0.64 * second ? best : -1;
 	}
 
+	/**
+		Keeps feature pairs only when the best unambiguous match agrees in both directions.
+	**/
 	static function match(source:Array<Feature>, target:Array<Feature>):Array<Match> {
 		final reverse = [for (feature in target) nearest(feature, source)];
 		final matches = [];
@@ -105,6 +129,9 @@ class Panorama {
 		return matches;
 	}
 
+	/**
+		Tries random four-pair fits and scores them by the number of points mapped within three pixels. Refits the strongest supported model, or returns null if too few matches agree.
+	**/
 	static function estimate(matches:Array<Match>):Null<Matrix2D> {
 		if (matches.length < 6) return null;
 		var best:Array<Match> = [];
@@ -124,11 +151,11 @@ class Panorama {
 			var error = 0.0;
 			for (pair in matches) {
 				final mapped = project(candidate, pair.source.x, pair.source.y);
-				final dx = mapped.x - pair.target.x;
-				final dy = mapped.y - pair.target.y;
-				final squared = dx * dx + dy * dy;
-				if (!(squared <= 9)) continue;
-				error += squared;
+				final horizontalError = mapped.x - pair.target.x;
+				final verticalError = mapped.y - pair.target.y;
+				final squaredError = horizontalError * horizontalError + verticalError * verticalError;
+				if (!(squaredError <= 9)) continue;
+				error += squaredError;
 				inliers.push(pair);
 			}
 			if (inliers.length > best.length || (inliers.length == best.length && error < bestError)) {
@@ -140,16 +167,19 @@ class Panorama {
 		return best.length >= 6 && best.length >= matches.length * 0.25 ? fit(best) : null;
 	}
 
+	/**
+		Solves the eight free coefficients of a homography using the supplied point pairs. Returns null when elimination finds an unstable pivot.
+	**/
 	static function fit(matches:Array<Match>):Null<Matrix2D> {
 		// Solve the eight projective coefficients with the last coefficient fixed to one.
 		final system = [for (_ in 0...8) [for (_ in 0...9) 0.0]];
 		for (pair in matches) {
-			final x:Float = pair.source.x;
-			final y:Float = pair.source.y;
-			final u:Float = pair.target.x;
-			final v:Float = pair.target.y;
-			final horizontal = [x, y, 1.0, 0.0, 0.0, 0.0, -x * u, -y * u, u];
-			final vertical = [0.0, 0.0, 0.0, x, y, 1.0, -x * v, -y * v, v];
+			final sourceX:Float = pair.source.x;
+			final sourceY:Float = pair.source.y;
+			final targetX:Float = pair.target.x;
+			final targetY:Float = pair.target.y;
+			final horizontal = [sourceX, sourceY, 1.0, 0.0, 0.0, 0.0, -sourceX * targetX, -sourceY * targetX, targetX];
+			final vertical = [0.0, 0.0, 0.0, sourceX, sourceY, 1.0, -sourceX * targetY, -sourceY * targetY, targetY];
 			for (row in 0...8)
 				for (column in 0...9)
 					system[row][column] += horizontal[row] * horizontal[column] + vertical[row] * vertical[column];
@@ -175,16 +205,25 @@ class Panorama {
 		return Math.abs(matrix.getDeterminant()) < 1e-9 ? null : matrix;
 	}
 
+	/**
+		Computes the homogeneous denominator used by the perspective mapping.
+	**/
 	static inline function depth(matrix:Matrix2D, x:Float, y:Float):Float {
 		return matrix.get(0, 2) * x + matrix.get(1, 2) * y + matrix.get(2, 2);
 	}
 
+	/**
+		Maps a Cartesian point through the homography and divides by its homogeneous denominator.
+	**/
 	static inline function project(matrix:Matrix2D, x:Float, y:Float):Point2D {
-		final w = depth(matrix, x, y);
-		return new Point2D((matrix.get(0, 0) * x + matrix.get(1, 0) * y + matrix.get(2, 0)) / w,
-			(matrix.get(0, 1) * x + matrix.get(1, 1) * y + matrix.get(2, 1)) / w);
+		final denominator = depth(matrix, x, y);
+		return new Point2D((matrix.get(0, 0) * x + matrix.get(1, 0) * y + matrix.get(2, 0)) / denominator,
+			(matrix.get(0, 1) * x + matrix.get(1, 1) * y + matrix.get(2, 1)) / denominator);
 	}
 
+	/**
+		Builds a canvas around the projected image corners. Samples each source through its inverse transform and averages contributions with opacity and edge-distance weights.
+	**/
 	static function blend(images:Array<Image>, transforms:Array<Matrix2D>):Image {
 		var left = 0.0;
 		var top = 0.0;
@@ -199,11 +238,11 @@ class Panorama {
 				for (x in [0, image.width - 1]) {
 					if (origin * depth(transform, x, y) <= 0)
 						throw new PanoramaError("A panorama image crosses the projection horizon.");
-					final p = project(transform, x, y);
-					left = Math.min(left, p.x);
-					top = Math.min(top, p.y);
-					right = Math.max(right, p.x);
-					bottom = Math.max(bottom, p.y);
+					final projectedCorner = project(transform, x, y);
+					left = Math.min(left, projectedCorner.x);
+					top = Math.min(top, projectedCorner.y);
+					right = Math.max(right, projectedCorner.x);
+					bottom = Math.max(bottom, projectedCorner.y);
 				}
 			inverse.push(transform.invert());
 		}
@@ -220,12 +259,12 @@ class Panorama {
 				for (i in 0...images.length) {
 					final image = images[i];
 					final point = project(inverse[i], x + startX, y + startY);
-					final px = point.x, py = point.y;
-					if (!(px >= -1e-6 && py >= -1e-6 && px <= image.width - 1 + 1e-6 && py <= image.height - 1 + 1e-6)) continue;
-					final sx = Math.max(0, Math.min(px, image.width - 1));
-					final sy = Math.max(0, Math.min(py, image.height - 1));
-					final color = image.getFloatingPixel(sx, sy);
-					final weight = 1 + Math.min(24, Math.min(Math.min(sx, image.width - 1 - sx), Math.min(sy, image.height - 1 - sy)));
+					final projectedX = point.x, projectedY = point.y;
+					if (!(projectedX >= -1e-6 && projectedY >= -1e-6 && projectedX <= image.width - 1 + 1e-6 && projectedY <= image.height - 1 + 1e-6)) continue;
+					final sampleX = Math.max(0, Math.min(projectedX, image.width - 1));
+					final sampleY = Math.max(0, Math.min(projectedY, image.height - 1));
+					final color = image.getFloatingPixel(sampleX, sampleY);
+					final weight = 1 + Math.min(24, Math.min(Math.min(sampleX, image.width - 1 - sampleX), Math.min(sampleY, image.height - 1 - sampleY)));
 					final opacity = weight * color.alphaFloat;
 					red += color.red * opacity;
 					green += color.green * opacity;

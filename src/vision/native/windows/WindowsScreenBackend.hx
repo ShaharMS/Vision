@@ -39,6 +39,9 @@ class WindowsScreenBackend extends DesktopScreenBackend {
 	var fullscreenWindow = false;
 	var window:#if hl HashLinkWindow #else Star<WinWindow> #end;
 
+	/**
+		Creates a Win32 window and matching Direct3D 11 presentation state. Releases partially opened resources if initial presentation fails.
+	**/
 	public function new(width:Int, height:Int, visible:Bool, x:Int, y:Int) {
 		super(width, height);
 		normalX = x;
@@ -64,6 +67,9 @@ class WindowsScreenBackend extends DesktopScreenBackend {
 		}
 	}
 
+	/**
+		Requests the specified Win32 presentation state and restores the stored window position when leaving fullscreen.
+	**/
 	override public function setWindowMode(mode:ScreenWindowMode):Bool {
 		if (window == null) return false;
 		#if hl
@@ -98,6 +104,9 @@ class WindowsScreenBackend extends DesktopScreenBackend {
 		return true;
 	}
 
+	/**
+		Handles pending Windows messages, re-presents on paint, and reports whether the window still exists.
+	**/
 	override public function processEvents():Bool {
 		if (window == null) return false;
 		#if hl
@@ -115,6 +124,9 @@ class WindowsScreenBackend extends DesktopScreenBackend {
 		#end
 	}
 
+	/**
+		Changes the window geometry and resizes the frame and swapchain. Keeps pixels in the overlapping frame region.
+	**/
 	override public function setBounds(x:Int, y:Int, width:Int, height:Int):Void {
 		final replacement = resizedFrame(width, height);
 		#if hl
@@ -138,8 +150,14 @@ class WindowsScreenBackend extends DesktopScreenBackend {
 	}
 
 
+	/**
+		Reports whether this backend still owns a native window reference.
+	**/
 	override public function hasWindow():Bool return window != null;
 
+	/**
+		Sends the current device frame to the window swapchain and reports success.
+	**/
 	override public function present():Bool {
 		if (window == null) return false;
 		#if hl
@@ -149,6 +167,9 @@ class WindowsScreenBackend extends DesktopScreenBackend {
 		#end
 	}
 
+	/**
+		Closes the swapchain and window before releasing the inherited frame.
+	**/
 	override public function dispose():Void {
 		#if !hl
 		if (gpuWindow != null) D3D11Device.closeWindow(gpuWindow);

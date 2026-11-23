@@ -118,6 +118,9 @@ class Screen {
 	**/
 	public function fullscreen():Bool return setWindowMode(Fullscreen);
 
+	/**
+		Checks that the screen is open and delegates the requested presentation mode to its backend.
+	**/
 	function setWindowMode(mode:vision.native.ScreenBackend.ScreenWindowMode):Bool {
 		checkOpen();
 		return backend.setWindowMode(mode);
@@ -222,15 +225,24 @@ class Screen {
 	inline function get_height():Int return screenHeight;
 	inline function set_height(value:Int):Int { setBounds(x, y, width, value); return height; }
 
+	/**
+		Validates and stores a positive polling rate in frames per second.
+	**/
 	inline function set_frameRate(value:Int):Int {
 		if (value <= 0) throw new ScreenError("Screen frame rate must be positive");
 		return frameRate = value;
 	}
 
+	/**
+		Returns seconds until the next target frame deadline. A nonpositive result means no waiting is needed.
+	**/
 	inline function remainingTime():Float {
 		return lastPoll == null ? 0 : lastPoll + 1 / frameRate - Timer.stamp();
 	}
 
+	/**
+		Rejects empty images and invokes the first-draw callback once. Returns false if the callback closes the screen.
+	**/
 	function beginDraw(image:Image):Bool {
 		checkOpen();
 		if (image.width <= 0 || image.height <= 0) return false;
@@ -244,6 +256,9 @@ class Screen {
 	}
 
 
+	/**
+		Raises ScreenError when an operation requires a screen whose resources are still open.
+	**/
 	inline function checkOpen():Void {
 		if (disposed) throw new ScreenError("The screen has been disposed");
 	}

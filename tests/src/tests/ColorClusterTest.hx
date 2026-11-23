@@ -6,10 +6,16 @@ import utest.Assert;
 import vision.ds.Color;
 import vision.ds.specifics.ColorCluster;
 
+/**
+	Storage of centroid and member colors in a clustering result.
+**/
 @:access(vision.ds.specifics.ColorCluster)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ColorClusterTest extends utest.Test {
+	/**
+		Creates the centroid and member fixture.
+	**/
 	function createCluster():ColorCluster {
 		return new ColorCluster(Color.fromRGBA(51, 102, 153, 255), [Color.RED, Color.GREEN]);
 	}

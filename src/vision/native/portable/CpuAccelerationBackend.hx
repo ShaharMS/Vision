@@ -111,7 +111,9 @@ class CpuAccelerationBackend implements AccelerationBackend<CpuAccelerationBacke
 		return record(Crop(copyBounds(bounds)));
 	}
 
-	/** Queues a replacement copy of the source at the given coordinates. Executes with packed pixels when committed. **/
+	/**
+		Queues an alpha-blended stamp at the given image coordinate. The source image reference is retained through commit. This operation uses the CPU implementation.
+	**/
 	public function blit(source:Image, x:Int, y:Int):CpuAccelerationBackend {
 		return record(Blit(source, x, y));
 	}
@@ -161,8 +163,14 @@ class CpuAccelerationBackend implements AccelerationBackend<CpuAccelerationBacke
 		return execute(mode);
 	}
 
+	/**
+		Runs the recorded commands through the portable executor.
+	**/
 	function execute(mode:ImageCommitMode):Image return CpuBatchExecutor.execute(source, commands, mode, initialView);
 
+	/**
+		Validates finite, odd-length weights, copies them, and records a one-axis convolution.
+	**/
 	function axis(weights:Array<Float>, vertical:Bool):CpuAccelerationBackend {
 		if (weights.length == 0 || weights.length % 2 == 0)
 			throw new VisionError("Filter weights must have positive odd length.", "Image batch");
@@ -172,16 +180,25 @@ class CpuAccelerationBackend implements AccelerationBackend<CpuAccelerationBacke
 		return record(ConvolveAxis(weights.copy(), vertical));
 	}
 
+	/**
+		Copies an input rectangle so later caller edits do not alter the recorded bounds.
+	**/
 	static function copyBounds(bounds:Rectangle):Rectangle {
 		return {x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height};
 	}
 
+	/**
+		Appends a command to the open batch and returns the batch for chaining.
+	**/
 	function record(command:ImageCommand):CpuAccelerationBackend {
 		checkOpen();
 		commands.push(command);
 		return this;
 	}
 
+	/**
+		Raises VisionError after the batch has been committed.
+	**/
 	function checkOpen():Void {
 		if (closed) throw new VisionError("This image batch is already committed.", "Image batch");
 	}

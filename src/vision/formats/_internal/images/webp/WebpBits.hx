@@ -4,7 +4,9 @@ import haxe.io.Bytes;
 import haxe.io.BytesOutput;
 import vision.exceptions.ImageLoadingFailed;
 
-/** Reads and writes the little-endian bits used by VP8L. **/
+/**
+	Reads low-bit-first fields from a bounded lossless WebP payload.
+**/
 @:noCompletion
 class WebpBits {
 	final input:Bytes;
@@ -13,12 +15,18 @@ class WebpBits {
 	var buffer = 0;
 	var bits = 0;
 
+	/**
+		Starts reading at the given byte offset and caps reads at the exclusive end.
+	**/
 	public function new(input:Bytes, start:Int, end:Int) {
 		this.input = input;
 		position = start;
 		this.end = end;
 	}
 
+	/**
+		Refills the bit buffer from whole bytes and returns the requested low bits. Raises a loading error if the payload ends first.
+	**/
 	public function read(count:Int):Int {
 		while (bits < count) {
 			if (position >= end) throw new ImageLoadingFailed(WEBP, "Truncated lossless WebP data.");
@@ -32,14 +40,21 @@ class WebpBits {
 	}
 }
 
+/**
+	Accumulates low-bit-first fields and emits complete bytes as they become available.
+**/
 @:noCompletion
 class WebpBitWriter {
 	final output = new BytesOutput();
 	var buffer = 0;
 	var bits = 0;
 
+	/** Starts an empty bitstream. **/
 	public function new() {}
 
+	/**
+		Appends the given value using count bits, with the least significant bit first.
+	**/
 	public function write(value:Int, count:Int):Void {
 		buffer |= value << bits;
 		bits += count;
@@ -50,6 +65,9 @@ class WebpBitWriter {
 		}
 	}
 
+	/**
+		Flushes any partial final byte and returns the encoded bitstream.
+	**/
 	public function finish():Bytes {
 		if (bits > 0) output.writeByte(buffer);
 		return output.getBytes();

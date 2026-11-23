@@ -40,13 +40,7 @@ using vision.tools.MathTools;
 using StringTools;
 
 /**
-	A class used to provide extra utilities to the `Image` class.
-
-	Those properties are not included because they are not needed for the basic functionality of that object.
-
-	to use those utilities, use this class at the top of you file:
-
-		using vision.tools.ImageTools;
+	Image extension methods for iterating pixels, converting coordinates, sampling neighborhoods, and reading or writing image formats. Import with using vision.tools.ImageTools.
 **/
 @:access(vision.ds.Image)
 class ImageTools {
@@ -64,16 +58,16 @@ class ImageTools {
 		if (!special) {
 			return Std.string(image.backend().readPixels());
 		}
-		var s = "\n";
-		var prevY = 0;
+		var description = "\n";
+		var previousRow = 0;
 		forEachPixel(image, (x, y, color) -> {
-			if (prevY != y) {
-				prevY = y;
-				s += "\n";
+			if (previousRow != y) {
+				previousRow = y;
+				description += "\n";
 			}
-			s += color.toString();
+			description += color.toString();
 		});
-		return s;
+		return description;
 	}
 
 	/**
@@ -101,7 +95,7 @@ class ImageTools {
 	}
 
 	/**
-	    Returns an iterator over this image's pixels.
+		Returns a row-major iterator over the whole image. PixelIterator yields coordinates and color for each pixel.
 	**/
 	public static inline function iterator(image:Image):Iterator<Pixel> {
 		return new PixelIterator(image);
@@ -158,24 +152,7 @@ class ImageTools {
 	public static var defaultResizeAlgorithm:ImageResizeAlgorithm = BilinearInterpolation;
 
 	/**
-		Gets an image from a file. 
-
-		the given path can be an absolute path or a relative path. a URL is valid too.  
-
-		**Note: On Non-`js` targets, this function requires the `format` library, and only supports PNG.**
-
-		To install:  
-		  
-		`haxelib install format`
-
-		@param image optional, if you don't want to create a new image instance (usage: `image.loadFromFile("path/to/image.png")`)
-		@param path the path to the image file. On `js`, it can only be a relative path/a URL
-
-		@returns the image object.
-		@throws LibraryRequired Thrown when used on `sys` targets without installing & including `format`
-		@throws ImageLoadingFailed Thrown when trying to load a corrupted file.
-		@throws WebResponseError Thrown when a file loading attempt from a URL fails.
-		@throws Unimplemented Thrown when used with unsupported file types.
+		Loads and decodes a local path synchronously, then copies the result into the supplied image. The available loader depends on the target.
 	**/
 	overload extern public static inline function loadFromFile(?image:Image, path:String, ?onComplete:Image->Void) {
 		#if (sys && !js)
@@ -254,6 +231,9 @@ class ImageTools {
 		#end
 	}
 	
+	/**
+		Decodes the requested image format with ImageIO and replaces the destination pixels. Creates a destination when none is supplied.
+	**/
 	public static function loadFromBytes(?image:Image, bytes:ByteArray, fileFormat:ImageFormat):Image {
 		image = image == null ? new Image(0, 0) : image;
 		image.copyImageFrom(
@@ -288,6 +268,9 @@ class ImageTools {
 		#end
 	}
 
+	/**
+		Loads bytes from a URL with the active target’s loader and copies the decoded raster to the destination.
+	**/
 	public static function loadFromURL(?image:Image, url:String):Image {
 		#if js
 		if (hasJsDom()) {
@@ -329,10 +312,16 @@ class ImageTools {
 	}
 
 	#if js
+	/**
+		Checks whether the JavaScript runtime has a document object.
+	**/
 	static inline function hasJsDom():Bool {
 		return Syntax.code("typeof document !== 'undefined'");
 	}
 
+	/**
+		Loads and decodes a file through Node and reports completion through the supplied callback.
+	**/
 	static function loadFromFileNode(path:String, ?image:Image, ?onComplete:Image->Void):Void {
 		var complete = onComplete != null ? onComplete : function(_){ };
 		if (image == null) {
@@ -341,11 +330,11 @@ class ImageTools {
 
 		if (!path.contains("://")) {
 			try {
-				var fs = Syntax.code("require('fs')");
-				var buffer = fs.readFileSync(path);
+				var fileSystem = Syntax.code("require('fs')");
+				var buffer = fileSystem.readFileSync(path);
 				var bytes = nodeBufferToBytes(buffer);
-				var ext = getFileExtension(path);
-				complete(loadFromBytes(image, bytes, ext));
+				var extension = getFileExtension(path);
+				complete(loadFromBytes(image, bytes, extension));
 			} catch (e:Dynamic) {
 				#if !vision_quiet
 				throw new ImageLoadingFailed(getFileExtension(path), Std.string(e));
@@ -390,8 +379,8 @@ class ImageTools {
 						}
 					}
 					var bytes = nodeBufferToBytes(buffer);
-					var ext = getFileExtension(path);
-					complete(loadFromBytes(image, bytes, ext));
+					var extension = getFileExtension(path);
+					complete(loadFromBytes(image, bytes, extension));
 				} catch (e:Dynamic) {
 					complete(null);
 				}
@@ -401,6 +390,9 @@ class ImageTools {
 		});
 	}
 
+	/**
+		Reads local file bytes through Node and decodes using the path extension.
+	**/
 	static function loadFromFileNodeSync(path:String):Image {
 		if (path.contains("://")) {
 			#if !vision_quiet
@@ -409,11 +401,11 @@ class ImageTools {
 			return new Image(0, 0);
 		}
 		try {
-			var fs = Syntax.code("require('fs')");
-			var buffer = fs.readFileSync(path);
+			var fileSystem = Syntax.code("require('fs')");
+			var buffer = fileSystem.readFileSync(path);
 			var bytes = nodeBufferToBytes(buffer);
-			var ext = getFileExtension(path);
-			return loadFromBytes(null, bytes, ext);
+			var extension = getFileExtension(path);
+			return loadFromBytes(null, bytes, extension);
 		} catch (e:Dynamic) {
 			#if !vision_quiet
 			throw new ImageLoadingFailed(getFileExtension(path), Std.string(e));
@@ -422,6 +414,9 @@ class ImageTools {
 		}
 	}
 
+	/**
+		Obtains URL bytes through the Node synchronous loading path and decodes using the URL extension.
+	**/
 	static function loadFromUrlNodeSync(path:String):Image {
 		#if !vision_quiet
 		throw new Unimplemented("ImageTools.loadFromURL (js node sync)");
@@ -429,20 +424,29 @@ class ImageTools {
 		return new Image(0, 0);
 	}
 
+	/**
+		Copies bytes from a Node buffer into a Haxe byte array.
+	**/
 	static function nodeBufferToBytes(buffer:Dynamic):ByteArray {
-		var u8:Uint8Array = cast buffer;
-		var bytes = haxe.io.Bytes.alloc(u8.byteLength);
-		for (i in 0...u8.byteLength) {
-			bytes.set(i, u8[i]);
+		var sourceBytes:Uint8Array = cast buffer;
+		var bytes = haxe.io.Bytes.alloc(sourceBytes.byteLength);
+		for (i in 0...sourceBytes.byteLength) {
+			bytes.set(i, sourceBytes[i]);
 		}
 		return bytes;
 	}
 
+	/**
+		Extracts the last dot-separated component and strips a query string.
+	**/
 	static function getFileExtension(path:String):String {
 		return path.split(".").pop().split("?").shift();
 	}
 	#end
 
+	/**
+		Encodes the image through ImageIO in the requested file format.
+	**/
 	public static function exportToBytes(?image:Image, format:ImageFormat):ByteArray {
 		image = image == null ? new Image(0, 0) : image;
 		return switch format {
@@ -460,6 +464,9 @@ class ImageTools {
 		};
 	}
 
+	/**
+		Writes the encoded image to a file on system targets or initiates a browser download on JavaScript.
+	**/
 	public static function exportToFile(image:Image, pathWithFileName:String, format:ImageFormat = PNG) {
 		#if js
 		JsImageExporter.saveToFileAsync(image, pathWithFileName, format);
@@ -491,53 +498,56 @@ class ImageTools {
 	}
 
 	/**
-		Gets an iterator over all neighboring pixels at `x, y`.
-
-		The pixels are iterated on from left to right, top to bottom.
-
-		@param image The image to get the neighbors in.
-		@param x The x position of the pixel.
-		@param y The y position of the pixel.
-		@param kernelSize the width & height of the kernel.
-		@param circular Whether or not the kernel is a circle, or a square. to get more "accurate" neighbors, set this to `true`. `false` by default.
-		@return an `Array2D` of colors
+		Returns a clamped-color iterator over the requested neighborhood. The circular option applies the iterator’s distance filter to the offset candidates.
 	**/
 	public static extern inline function getNeighborsOfPixelIter(image:Image, x:Int, y:Int, kernelSize:Int, circular:Bool = false):Iterator<Color> {
 		return new NeighborsIterator(image, x, y, kernelSize, circular);
 	}
 }
 
+/**
+	Traverses neighboring offsets and reads edge-clamped image samples.
+**/
 private class NeighborsIterator {
-	var roundedDown:Int;
+	var radius:Int;
 	var image:Image;
 	var x:Int;
 	var y:Int;
-	var X:Int;
-	var Y:Int;
+	var columnOffset:Int;
+	var rowOffset:Int;
 	var circular:Bool;
 
+	/**
+		Stores the sample center and derives the scan radius from the requested kernel size.
+	**/
 	public inline function new(image:Image, x:Int, y:Int, kernelSize:Int, circular:Bool = false) {
 		this.image = image;
-		this.roundedDown = (kernelSize - 1) >> 1;
+		this.radius = (kernelSize - 1) >> 1;
 		this.x = x;
 		this.y = y;
 		this.circular = circular;
-		X = -roundedDown;
-		Y = -roundedDown;
+		columnOffset = -radius;
+		rowOffset = -radius;
 	}
 
+	/**
+		Advances the row offset, wrapping to the next column when necessary, then reads the next eligible sample.
+	**/
 	public inline function next():Color {
 		do {
-			Y += 1;
-			if (Y > roundedDown) {
-				Y = -roundedDown;
-				X += 1;
+			rowOffset += 1;
+			if (rowOffset > radius) {
+				rowOffset = -radius;
+				columnOffset += 1;
 			}
-		} while (circular && ({x: X, y: Y} : Point2D).distanceBetweenPoints({x: roundedDown, y: roundedDown}) > roundedDown);
-		return image.getSafePixel(x + X, y + Y);
+		} while (circular && ({x: columnOffset, y: rowOffset} : Point2D).distanceBetweenPoints({x: radius, y: radius}) > radius);
+		return image.getSafePixel(x + columnOffset, y + rowOffset);
 	}
 
+	/**
+		Checks whether the current offsets remain within the scan limits.
+	**/
 	public inline function hasNext():Bool {
-		return X <= roundedDown && Y <= roundedDown;
+		return columnOffset <= radius && rowOffset <= radius;
 	}
 }

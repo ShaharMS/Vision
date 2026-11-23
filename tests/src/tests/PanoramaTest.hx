@@ -5,6 +5,9 @@ import vision.Vision;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Registration and blending of overlapping crops.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class PanoramaTest extends utest.Test {

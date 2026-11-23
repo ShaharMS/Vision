@@ -4,6 +4,12 @@ package vision.ds;
 	Represents a queue, as a doubly linked list.
 **/
 #if (flash || cpp) @:generic #end
+/**
+	A first-in, first-out queue stored as a doubly linked list. The first field
+	holds the newest cell, and following next links leads toward the oldest cell.
+	Enqueue pushes at the newest end. Dequeue traverses to the oldest end and
+	removes it. Iteration visits newest to oldest.
+**/
 class Queue<T> {
 	public var length(default, null):Int = 0;
 	public var first:QueueCell<T>;
@@ -17,44 +23,40 @@ class Queue<T> {
 	public function new() {}
 
 	/**
-		Returns an iterator over the elements of `this` Queue.
+		Returns an iterator following next links from the newest value toward the oldest.
 	**/
 	public function iterator():Iterator<T> {
-		var l = first;
+		var nextCell = first;
 		return {
 			hasNext: function() {
-				return l != null;
+				return nextCell != null;
 			},
 			next: function() {
-				var k = l;
-				l = k.next;
-				return k.value;
+				var currentCell = nextCell;
+				nextCell = currentCell.next;
+				return currentCell.value;
 			}
 		};
 	}
 
 	/**
-		Gets the value of the first item in the queue, and removes it from the queue.
-
-		(`last` `->` `...` `->` `first`)
+		Removes and returns the oldest value. Call only when length is positive. Traverses the list to find the oldest cell.
 	**/
 	public function dequeue():T {
-		var l = last;
-		var v = l.value;
+		var oldestCell = last;
+		var oldestValue = oldestCell.value;
 		// Handle the case where this is the only element
-		if (l.previous == null) {
+		if (oldestCell.previous == null) {
 			first = null;
 		} else {
-			l.previous.next = null;
+			oldestCell.previous.next = null;
 		}
 		length--;
-		return v;
+		return oldestValue;
 	}
 
 	/**
-		Adds a value to the end of the queue, and returns it.
-
-		@param value The value to push to the end of the queue
+		Adds a value at the newest end in constant time and returns it.
 	**/
 	public function enqueue(value:T):T {
 		if (first == null) {
@@ -109,17 +111,20 @@ class Queue<T> {
 		```
 	**/
 	public function toString():String {
-		var s = "[";
+		var description = "[";
 		var processed:QueueCell<T> = first;
 
 		while (processed.next != null) {
-			s += '${processed.value} -> ';
+			description += '${processed.value} -> ';
 			processed = processed.next;
 		}
-		s += '${processed.value}]';
-		return s;
+		description += '${processed.value}]';
+		return description;
 	}
 
+	/**
+		Traverses next links to the oldest cell. Call with a nonempty queue.
+	**/
 	function get_last():QueueCell<T> {
 		var processed:QueueCell<T> = first;
 
@@ -129,6 +134,9 @@ class Queue<T> {
 		return processed;
 	}
 
+	/**
+		Returns the supplied cell after traversing to the oldest cell. The current implementation only reassigns its local reference.
+	**/
 	function set_last(value:QueueCell<T>):QueueCell<T> {
 		var processed:QueueCell<T> = first;
 

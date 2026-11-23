@@ -23,6 +23,9 @@ class Glyph {
 	/** A text representation, preferring a known ligature sequence when one exists. **/
 	public var text(get, never):Null<String>;
 
+	/**
+		References the glyph ID and its owning font.
+	**/
 	function new(font:Font, id:Int) {
 		this.font = font;
 		this.id = id;
@@ -70,6 +73,9 @@ class Glyph {
 
 	inline function get_advance():Int return font.data.advance(id);
 
+	/**
+		Returns the first known text representation for the glyph, when available.
+	**/
 	function get_text():Null<String> {
 		final values = getRepresentations();
 		return values.length == 0 ? null : values[0];

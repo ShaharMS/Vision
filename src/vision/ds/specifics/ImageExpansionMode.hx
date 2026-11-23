@@ -1,5 +1,8 @@
 package vision.ds.specifics;
 
+/**
+	Controls how the output canvas changes to accommodate transformed image coordinates.
+**/
 enum abstract ImageExpansionMode(Int) {
 	/**
 		Does not change image size.

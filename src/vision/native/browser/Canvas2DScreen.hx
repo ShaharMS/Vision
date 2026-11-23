@@ -21,6 +21,9 @@ class Canvas2DScreen implements CanvasScreenRenderer {
 	final pixels = new BrowserPixels();
 	var imageData:ImageData;
 
+	/**
+		Acquires the canvas drawing context and allocates a separate staging canvas for source pixels.
+	**/
 	public function new(canvas:CanvasElement) {
 		this.canvas = canvas;
 		context = canvas.getContext2d();
@@ -29,6 +32,9 @@ class Canvas2DScreen implements CanvasScreenRenderer {
 		stagingContext = staging.getContext2d();
 	}
 
+	/**
+		Converts the source to RGBA when it changes, stages it as ImageData and draws it at the supplied position using browser compositing.
+	**/
 	public function draw(image:Image, x:Int, y:Int):Void {
 		final width = image.width;
 		final height = image.height;
@@ -45,10 +51,22 @@ class Canvas2DScreen implements CanvasScreenRenderer {
 		context.drawImage(staging, x, y);
 	}
 
+	/**
+		Inverts a copy of the source with Vision, then draws it through Canvas 2D.
+	**/
 	public function drawInverted(image:Image, x:Int, y:Int):Void draw(Vision.invert(image.clone()), x, y);
+	/**
+		Returns false because Canvas 2D uses CPU bytes rather than persistent device image textures.
+	**/
 	public function attach(image:Image):Bool return false;
+	/**
+		Accepts the common renderer call. Canvas 2D has no persistent image texture to release.
+	**/
 	public function detach(image:Image):Void {}
 
+	/**
+		Erases the canvas, then fills it with the supplied color when alpha is nonzero.
+	**/
 	public function clear(color:Color):Void {
 		context.clearRect(0, 0, canvas.width, canvas.height);
 		if (color.alpha != 0) {
@@ -57,6 +75,9 @@ class Canvas2DScreen implements CanvasScreenRenderer {
 		}
 	}
 
+	/**
+		Drops cached source bytes and clears the temporary staging canvas.
+	**/
 	public function dispose():Void {
 		pixels.rgba = null;
 		imageData = null;

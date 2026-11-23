@@ -65,6 +65,9 @@ abstract Image(ImageBackend) {
 	**/
 	public inline function accelerate():ImageAcceleration return new ImageAcceleration(cast this);
 
+	/**
+		Returns the internal storage and selection adapter used by native implementations.
+	**/
 	@:allow(vision.native)
 	inline function backend():ImageBackend return this;
 
@@ -110,11 +113,14 @@ abstract Image(ImageBackend) {
 	inline function set_view(view:Null<ImageView>):Null<ImageView> { this.setView(view); return view; }
 
 	/**
-		Creates a new image of the given size. Once is created, the image cannot be resized.
+		Allocates a raster filled with the supplied color. The default fill is
+		transparent black. Width and height are in pixels, and zero-sized axes
+		produce an empty raster. Use resize() to change those dimensions later.
 
-		@param width The width of the image.
-		@param height The height of the image.
-		@param color The color to fill the image with. if unspecified, the image is transparent.
+		@param width Nonnegative width in pixels.
+		@param height Nonnegative height in pixels.
+		@param color Initial color for every pixel.
+		@throws VisionError When dimensions are negative or exceed pixel storage limits.
 	**/
 	public inline function new(width:Int, height:Int, color:Color = 0x00000000) {
 		this = ImageBackend.allocate(width, height, color);
@@ -167,6 +173,9 @@ abstract Image(ImageBackend) {
 		return getPixel(x.clamp(0, width - 1), y.clamp(0, height - 1));
 	}
 
+	/**
+		Reads a pixel without validating coordinates. The caller must provide an in-bounds column and row. Reads can access the full raster regardless of view.
+	**/
 	@:allow(vision)
 	inline function getUnsafePixel(x:Int, y:Int):Color {
 		return this.readColor(y * width + x);
@@ -266,6 +275,9 @@ abstract Image(ImageBackend) {
 		
 	}
 
+	/**
+		Clamps the requested column and row to the nearest pixel of a nonempty image. Replaces that pixel if it is inside the active view.
+	**/
 	public inline function setSafePixel(x:Int, y:Int, color:Color) {
 		x = x.clamp(0, width - 1);
 		y = y.clamp(0, height - 1);
@@ -278,6 +290,13 @@ abstract Image(ImageBackend) {
 		}
 	}
 
+	/**
+		Writes a color around a fractional position. Clamp a position outside the
+		raster first, then replace the surrounding pixels. For each neighbor, scale
+		RGB by the mean of its horizontal and vertical proximity weights and keep
+		the input alpha. Integer coordinates on an axis do not write its second
+		neighbor. The active view still gates each write.
+	**/
 	public inline function setFloatingPixel(x:Float, y:Float, color:Color) {
 		if (!hasPixel(Math.ceil(x), Math.ceil(y)) || !hasPixel(Math.floor(x), Math.floor(y))) {
 			setFloatingPixel(x.boundFloat(0, width - 1), y.boundFloat(0, height - 1), color);
@@ -295,6 +314,9 @@ abstract Image(ImageBackend) {
 		if (!x.isInt() && !y.isInt()) setPixel(x.ceil() , y.ceil() , Color.fromRGBAFloat(((    xFraction) + (    yFraction)) / 2 * color.redFloat, ((    xFraction) + (    yFraction)) / 2 * color.greenFloat, ((    xFraction) + (    yFraction)) / 2 * color.blueFloat, color.alphaFloat));
 	}
 
+	/**
+		Replaces a pixel using an unchecked in-bounds coordinate. The backend still checks selection membership.
+	**/
 	@:allow(vision)
 	inline function setUnsafePixel(x:Int, y:Int, color:Color) {
 		this.writeColor(y * width + x, color);
@@ -344,6 +366,13 @@ abstract Image(ImageBackend) {
 		}
 	}
 
+	/**
+		Blends around a fractional position. An integer position delegates to
+		paintPixel. Otherwise, each neighbor receives a coverage alpha equal to
+		the average proximity on the two axes. Its new channels blend the incoming
+		RGB and the existing pixel by this coverage. Use in-image positions whose
+		neighboring sample coordinates lie inside the raster.
+	**/
 	public inline function paintFloatingPixel(x:Float, y:Float, color:Color) {
 		if (x < 0 || x >= width || y < 0 || y >= height) {
 			paintFloatingPixel(x.boundFloat(0, width - 1), y.boundFloat(0, height - 1), color);
@@ -357,30 +386,36 @@ abstract Image(ImageBackend) {
 			// (0, 1) strength: (1 - xFraction,     yFraction)
 			// (1, 0) strength: (	 xFraction, 1 - yFraction)
 			// (1, 1) strength: (	 xFraction,     yFraction)
-			final ix = x.floor(), iy = y.floor();
-			for (posX in [0, 1]) {
-				if (posX == 1 && x == ix) continue;
-				for (posY in [0, 1]) {
-					if (posY == 1 && y == iy) continue;
-					var oldColor = getPixel(ix + posX, iy + posY);
-					color.alphaFloat = ((if (posX == 0) 1 - xFraction else xFraction) + (if (posY == 0) 1 - yFraction else yFraction)) / 2;
+			final baseX = x.floor(), baseY = y.floor();
+			for (columnOffset in [0, 1]) {
+				if (columnOffset == 1 && x == baseX) continue;
+				for (rowOffset in [0, 1]) {
+					if (rowOffset == 1 && y == baseY) continue;
+					var oldColor = getPixel(baseX + columnOffset, baseY + rowOffset);
+					color.alphaFloat = ((if (columnOffset == 0) 1 - xFraction else xFraction) + (if (rowOffset == 0) 1 - yFraction else yFraction)) / 2;
 					var newColor = Color.fromRGBAFloat(
 						color.redFloat * color.alphaFloat + oldColor.redFloat * (1 - color.alphaFloat),
 						color.greenFloat * color.alphaFloat + oldColor.greenFloat * (1 - color.alphaFloat), 
 						color.blueFloat * color.alphaFloat + oldColor.blueFloat * (1 - color.alphaFloat), 
 						oldColor.alphaFloat + (1 - oldColor.alphaFloat) * color.alphaFloat
 					);
-					setPixel(ix + posX, iy + posY, newColor);
+					setPixel(baseX + columnOffset, baseY + rowOffset, newColor);
 				}
 			}
 			
 		}
 	}
 
+	/**
+		Clamps a coordinate to the nearest pixel of a nonempty image, then blends the color using paintPixel.
+	**/
 	public inline function paintSafePixel(x:Int, y:Int, color:Int) {
 		paintPixel(x.clamp(0, width - 1), y.clamp(0, height - 1), color);
 	}
 
+	/**
+		Blends with an existing pixel without validating the coordinate. The caller must provide an in-bounds coordinate; the active view still gates the resulting write.
+	**/
 	@:allow(vision)
 	inline function paintUnsafePixel(x:Int, y:Int, color:Color) {
 		var oldColor = getUnsafePixel(x, y);
@@ -462,6 +497,9 @@ abstract Image(ImageBackend) {
 		setFloatingPixel(fromX, fromY, oldPixelResetColor);
 	}
 
+	/**
+		Copies a pixel to the destination and resets the source in that order. The caller validates both coordinates, and the active view gates each write independently.
+	**/
 	@:allow(vision)
 	function moveUnsafePixel(fromX:Int, fromY:Int, toX:Int, toY:Int, oldPixelResetColor:Color) {
 		setUnsafePixel(toX, toY, getUnsafePixel(fromX, fromY));
@@ -479,9 +517,9 @@ abstract Image(ImageBackend) {
 		@return The color of the pixel at the given coordinates.
 	**/
 	public inline function copyPixelFrom(image:Image, x:Int, y:Int):Color {
-		final c = image.getPixel(x, y);
-		setPixel(x, y, c);
-		return c;
+		final pixelColor = image.getPixel(x, y);
+		setPixel(x, y, pixelColor);
+		return pixelColor;
 	}
 
 	/**
@@ -554,60 +592,56 @@ abstract Image(ImageBackend) {
 
 
 	/**
-		Draws a line from (x1, y1) to (x2, y2) using the given color.
+		Rasterizes a line segment with an integer error accumulator. Each step
+		advances along the axis or axes needed to stay near the ideal straight line.
+		Out-of-bounds samples clamp to the nearest edge pixel. The active view
+		restricts writes. The walk is capped at 10,000 samples.
 	**/
 	public inline function drawLine(x1:Int, y1:Int, x2:Int, y2:Int, color:Color) {
-		var dx = Math.abs(x2 - x1);
-		var dy = Math.abs(y2 - y1);
-		var sx = (x1 < x2) ? 1 : -1;
-		var sy = (y1 < y2) ? 1 : -1;
-		var err = dx - dy;
+		var horizontalDistance = Math.abs(x2 - x1);
+		var verticalDistance = Math.abs(y2 - y1);
+		var horizontalStep = (x1 < x2) ? 1 : -1;
+		var verticalStep = (y1 < y2) ? 1 : -1;
+		var lineError = horizontalDistance - verticalDistance;
 		var safety = 0;
 		while (true && safety++ < 10000) {
 			setSafePixel(x1, y1, color);
 			if (x1 == x2 && y1 == y2)
 				break;
-			var e2 = 2 * err;
-			if (e2 > -dy) {
-				err -= dy;
-				x1 += sx;
+			var doubledError = 2 * lineError;
+			if (doubledError > -verticalDistance) {
+				lineError -= verticalDistance;
+				x1 += horizontalStep;
 			}
-			if (e2 < dx) {
-				err += dx;
-				y1 += sy;
+			if (doubledError < horizontalDistance) {
+				lineError += horizontalDistance;
+				y1 += verticalStep;
 			}
 		}
 	}
 
 	/**
-		Draws an intine line specified by a Ray2D object.
-
-	*Notice** - The (0, 0) point is **not** the same is `image.getPixel(0, 0)`,
-		but rather the bottom left corner of the image - `image.getPixel(0, image.height - 1)`.
-
-		This "vertical flip" is done to match the way the ray is draw on the cartesian plane.
-
-		@param line The line to draw.
-		@param color The color to draw the line with.
-
-		@see Ray2D
+		Finds the ray’s supporting line at the first and last image rows, or uses
+		the full row width when horizontal. Walks the resulting integer segment and
+		writes only in-bounds pixels inside the active view. Coordinates follow the
+		image origin at the top left.
 	**/
 	public inline function drawRay2D(line:Ray2D, color:Color) {
-		var p1:IntPoint2D;
-		var p2:IntPoint2D;
+		var startPoint:IntPoint2D;
+		var endPoint:IntPoint2D;
 		if (line.slope == 0) {
-			p1 = new IntPoint2D(0, Std.int(line.point.y));
-			p2 = new IntPoint2D(width - 1, Std.int(line.point.y));
+			startPoint = new IntPoint2D(0, Std.int(line.point.y));
+			endPoint = new IntPoint2D(width - 1, Std.int(line.point.y));
 		} else {
-			p1 = IntPoint2D.fromPoint2D(line.getPointAtY(0));
-			p2 = IntPoint2D.fromPoint2D(line.getPointAtY(height - 1));
+			startPoint = IntPoint2D.fromPoint2D(line.getPointAtY(0));
+			endPoint = IntPoint2D.fromPoint2D(line.getPointAtY(height - 1));
 		}
-		var x1 = p1.x, y1 = p1.y, x2 = p2.x, y2 = p2.y;
-		var dx = Math.abs(x2 - x1);
-		var dy = Math.abs(y2 - y1);
-		var sx = (x1 < x2) ? 1 : -1;
-		var sy = (y1 < y2) ? 1 : -1;
-		var err = dx - dy;
+		var x1 = startPoint.x, y1 = startPoint.y, x2 = endPoint.x, y2 = endPoint.y;
+		var horizontalDistance = Math.abs(x2 - x1);
+		var verticalDistance = Math.abs(y2 - y1);
+		var horizontalStep = (x1 < x2) ? 1 : -1;
+		var verticalStep = (y1 < y2) ? 1 : -1;
+		var lineError = horizontalDistance - verticalDistance;
 
 		var safetyNet = 0;
 		while (true && safetyNet++ <= 10000) {
@@ -616,53 +650,46 @@ abstract Image(ImageBackend) {
 			}
 			if (x1 == x2 && y1 == y2)
 				break;
-			var e2 = 2 * err;
-			if (e2 > -dy) {
-				err -= dy;
-				x1 += sx;
+			var doubledError = 2 * lineError;
+			if (doubledError > -verticalDistance) {
+				lineError -= verticalDistance;
+				x1 += horizontalStep;
 			}
-			if (e2 < dx) {
-				err += dx;
-				y1 += sy;
+			if (doubledError < horizontalDistance) {
+				lineError += horizontalDistance;
+				y1 += verticalStep;
 			}
 		}
 	}
 
 	/**
-		Draws a `Line2D` object using the given color.
-
-		If the line segment is not completely within the image, 
-		it doesn't throw an error, but just draws the part of the 
-		line segment that is within the image.
-
-		@param line The line segment to draw.
-		@param color The color to draw the line segment with.
-
-		@see Line2D
+		Truncates endpoint coordinates to pixels and walks the finite segment
+		with an integer error accumulator. Checks bounds and the active view before
+		writing each sample.
 	**/
 	public inline function drawLine2D(line:Line2D, color:Color) {
-		var p1 = IntPoint2D.fromPoint2D(line.start);
-		var p2 = IntPoint2D.fromPoint2D(line.end);
-		var x1 = p1.x, y1 = p1.y, x2 = p2.x, y2 = p2.y;
-		var dx = Math.abs(x2 - x1);
-		var dy = Math.abs(y2 - y1);
-		var sx = (x1 < x2) ? 1 : -1;
-		var sy = (y1 < y2) ? 1 : -1;
-		var err = dx - dy;
+		var startPoint = IntPoint2D.fromPoint2D(line.start);
+		var endPoint = IntPoint2D.fromPoint2D(line.end);
+		var x1 = startPoint.x, y1 = startPoint.y, x2 = endPoint.x, y2 = endPoint.y;
+		var horizontalDistance = Math.abs(x2 - x1);
+		var verticalDistance = Math.abs(y2 - y1);
+		var horizontalStep = (x1 < x2) ? 1 : -1;
+		var verticalStep = (y1 < y2) ? 1 : -1;
+		var lineError = horizontalDistance - verticalDistance;
 		while (true) {
 			if (hasPixel(x1, y1)) {
 				setPixel(x1, y1, color);
 			}
 			if (x1 == x2 && y1 == y2)
 				break;
-			var e2 = 2 * err;
-			if (e2 > -dy) {
-				err -= dy;
-				x1 += sx;
+			var doubledError = 2 * lineError;
+			if (doubledError > -verticalDistance) {
+				lineError -= verticalDistance;
+				x1 += horizontalStep;
 			}
-			if (e2 < dx) {
-				err += dx;
-				y1 += sy;
+			if (doubledError < horizontalDistance) {
+				lineError += horizontalDistance;
+				y1 += verticalStep;
 			}
 		}
 	}
@@ -701,89 +728,78 @@ abstract Image(ImageBackend) {
 	}
 
 	/**
-		Draws a curved line specified by a line and one control point.
-
-		This method draws a quadratic Bezier curve.
-
-		@param line The line to draw.
-		@param control The control point of the curve.
-		@param color The color to draw the line with.
-		@param accuracy The number of iterations to use when drawing the curve. the higher the number, the more iterations are used, and the more accurate the curve is. for example, accuracy of 100 will draw the curve with 100 iterations, and will draw 100 points on the curve. **default is 1000**
-
-		@see Line2D
+		Draws a quadratic Bézier from the segment start to its end. At fraction t,
+		the endpoint and control weights are (1 - t)², 2t(1 - t), and t². The control
+		point pulls the curve toward itself. The curve is sampled at increments of
+		1 / accuracy, using a positive accuracy, with explicit endpoint writes.
 	**/
 	public inline function drawQuadraticBezier(line:Line2D, control:IntPoint2D, color:Color, accuracy:Float = 1000) {
-		function bezier(t:Float, p0:IntPoint2D, p1:IntPoint2D, p2:IntPoint2D):IntPoint2D {
-			var t2 = t * t;
-			var t3 = t2 * t;
-			return new Point2D(p0.x * (1 - t) * (1 - t)
-				+ p1.x * 2 * t * (1 - t)
-				+ p2.x * t * t,
-				p0.y * (1 - t) * (1 - t)
-				+ p1.y * 2 * t * (1 - t)
-				+ p2.y * t * t);
+		/** Evaluates the quadratic blend of the endpoints and control point at a fraction from zero to one. **/
+		function bezier(fraction:Float, startPoint:IntPoint2D, controlPoint:IntPoint2D, endPoint:IntPoint2D):IntPoint2D {
+			var fractionSquared = fraction * fraction;
+			var fractionCubed = fractionSquared * fraction;
+			return new Point2D(startPoint.x * (1 - fraction) * (1 - fraction)
+				+ controlPoint.x * 2 * fraction * (1 - fraction)
+				+ endPoint.x * fraction * fraction,
+				startPoint.y * (1 - fraction) * (1 - fraction)
+				+ controlPoint.y * 2 * fraction * (1 - fraction)
+				+ endPoint.y * fraction * fraction);
 		}
 
-		var p0 = IntPoint2D.fromPoint2D(line.start);
-		var p1 = IntPoint2D.fromPoint2D(control);
-		var p2 = IntPoint2D.fromPoint2D(line.end);
-		var i = 0.;
+		var startPoint = IntPoint2D.fromPoint2D(line.start);
+		var controlPoint = IntPoint2D.fromPoint2D(control);
+		var endPoint = IntPoint2D.fromPoint2D(line.end);
+		var fractionAlongCurve = 0.;
 		var step = 1 / accuracy;
-		while (i <= 1) {
-			var p = bezier(i, p0, p1, p2);
-			if (hasPixel(p.x, p.y)) {
-				setPixel(p.x, p.y, color);
+		while (fractionAlongCurve <= 1) {
+			var samplePoint = bezier(fractionAlongCurve, startPoint, controlPoint, endPoint);
+			if (hasPixel(samplePoint.x, samplePoint.y)) {
+				setPixel(samplePoint.x, samplePoint.y, color);
 			}
-			i += step;
+			fractionAlongCurve += step;
 		}
-		if (hasPixel(p0.x, p0.y)) setPixel(p0.x, p0.y, color);
-		if (hasPixel(p2.x, p2.y)) setPixel(p2.x, p2.y, color);
+		if (hasPixel(startPoint.x, startPoint.y)) setPixel(startPoint.x, startPoint.y, color);
+		if (hasPixel(endPoint.x, endPoint.y)) setPixel(endPoint.x, endPoint.y, color);
 	}
 
 	/**
-		Draws a curved line specified by a line and two control points.
-
-		This method draws a cubic Bezier curve.
-
-		@param line The line to draw.
-		@param control1 The first control point of the curve.
-		@param control2 The second control point of the curve.
-		@param color The color to draw the curve with.
-		@param accuracy The number of iterations to use when drawing the curve. The higher the number, the more iterations are used, and the more accurate the curve is. For example: accuracy of 100 will draw the curve with 100 iterations, and will draw 100 points on the curve. **default is 1000**
-
-		@see Line2D
+		Draws a cubic Bézier from the segment start to its end. The first control
+		point shapes the departure from the start and the second shapes the approach
+		to the end. Evaluates the two coordinate polynomials at increments of
+		1 / accuracy and truncates samples to integer pixels. Supply positive accuracy.
 	**/
 	public inline function drawCubicBezier(line:Line2D, control1:IntPoint2D, control2:IntPoint2D, color:Color, ?accuracy:Float = 1000) {
-		inline function bezier(t:Float, p0:IntPoint2D, p1:IntPoint2D, p2:IntPoint2D, p3:IntPoint2D):IntPoint2D {
-			var cX = 3 * (p1.x - p0.x),
-				bX = 3 * (p2.x - p1.x) - cX,
-				aX = p3.x - p0.x - cX - bX;
+		/** Evaluates the cubic polynomial formed by the endpoints and both control points, then truncates the coordinates to pixels. **/
+		inline function bezier(fraction:Float, startPoint:IntPoint2D, firstControlPoint:IntPoint2D, secondControlPoint:IntPoint2D, endPoint:IntPoint2D):IntPoint2D {
+			var linearX = 3 * (firstControlPoint.x - startPoint.x),
+				quadraticX = 3 * (secondControlPoint.x - firstControlPoint.x) - linearX,
+				cubicX = endPoint.x - startPoint.x - linearX - quadraticX;
 
-			var cY = 3 * (p1.y - p0.y),
-				bY = 3 * (p2.y - p1.y) - cY,
-				aY = p3.y - p0.y - cY - bY;
+			var linearY = 3 * (firstControlPoint.y - startPoint.y),
+				quadraticY = 3 * (secondControlPoint.y - firstControlPoint.y) - linearY,
+				cubicY = endPoint.y - startPoint.y - linearY - quadraticY;
 
-			var x = (aX * Math.pow(t, 3)) + (bX * Math.pow(t, 2)) + (cX * t) + p0.x;
-			var y = (aY * Math.pow(t, 3)) + (bY * Math.pow(t, 2)) + (cY * t) + p0.y;
+			var x = (cubicX * Math.pow(fraction, 3)) + (quadraticX * Math.pow(fraction, 2)) + (linearX * fraction) + startPoint.x;
+			var y = (cubicY * Math.pow(fraction, 3)) + (quadraticY * Math.pow(fraction, 2)) + (linearY * fraction) + startPoint.y;
 
 			return new IntPoint2D(Std.int(x), Std.int(y));
 		}
 
-		var p0 = IntPoint2D.fromPoint2D(line.start);
-		var p3 = IntPoint2D.fromPoint2D(line.end);
-		var p1 = IntPoint2D.fromPoint2D(control1);
-		var p2 = IntPoint2D.fromPoint2D(control2);
-		var i = 0.;
+		var startPoint = IntPoint2D.fromPoint2D(line.start);
+		var endPoint = IntPoint2D.fromPoint2D(line.end);
+		var firstControlPoint = IntPoint2D.fromPoint2D(control1);
+		var secondControlPoint = IntPoint2D.fromPoint2D(control2);
+		var fractionAlongCurve = 0.;
 		var step = 1 / accuracy;
-		while (i <= 1) {
-			var p = inline bezier(i, p0, p1, p2, p3);
-			if (hasPixel(p.x, p.y)) {
-				setPixel(p.x, p.y, color);
+		while (fractionAlongCurve <= 1) {
+			var samplePoint = inline bezier(fractionAlongCurve, startPoint, firstControlPoint, secondControlPoint, endPoint);
+			if (hasPixel(samplePoint.x, samplePoint.y)) {
+				setPixel(samplePoint.x, samplePoint.y, color);
 			}
-			i += step;
+			fractionAlongCurve += step;
 		}
-		if (hasPixel(p0.x, p0.y)) setPixel(p0.x, p0.y, color);
-		if (hasPixel(p3.x, p3.y)) setPixel(p3.x, p3.y, color);
+		if (hasPixel(startPoint.x, startPoint.y)) setPixel(startPoint.x, startPoint.y, color);
+		if (hasPixel(endPoint.x, endPoint.y)) setPixel(endPoint.x, endPoint.y, color);
 	}
 
 	/**
@@ -965,6 +981,13 @@ abstract Image(ImageBackend) {
 		if (hasPixel(position.x, position.y)) floodFill(position, color, pixel -> pixel != borderColor);
 	}
 
+	/**
+		Traverses the four-connected component reachable from the starting pixel
+		while shouldFill accepts the source colors. A visited byte per pixel avoids
+		revisiting entries, and a stack holds pending neighbors. Membership in the
+		current view restricts writes; traversal may pass through matching pixels
+		outside the view.
+	**/
 	function floodFill(position:IntPoint2D, color:Color, shouldFill:Color->Bool):Void {
 		final imageWidth = width;
 		final pixelCount = imageWidth * height;
@@ -1006,18 +1029,24 @@ abstract Image(ImageBackend) {
 	// General Manipulation
 	//--------------------------------------------------------------------------
 
+	/**
+		Reflects horizontally about the middle of the full raster. Reads from a copy of the original pixels and writes only inside the active view. Returns this image.
+	**/
 	public inline function mirror():Image {
-		var inter = clone();
+		var original = clone();
 		(cast this : Image).forEachPixelInView((x, y, color) -> {
-			setUnsafePixel(x, y, inter.getUnsafePixel(inter.width - x - 1, y));
+			setUnsafePixel(x, y, original.getUnsafePixel(original.width - x - 1, y));
 		});
 		return cast this;
 	}
 
+	/**
+		Reflects vertically about the middle of the full raster. Reads from a copy of the original pixels and writes only inside the active view. Returns this image.
+	**/
 	public inline function flip():Image {
-		var inter = clone();
+		var original = clone();
 		(cast this : Image).forEachPixelInView((x, y, color) -> {
-			setUnsafePixel(x, y, inter.getUnsafePixel(x, inter.height - y - 1));
+			setUnsafePixel(x, y, original.getUnsafePixel(x, original.height - y - 1));
 		});
 		return cast this;
 	}

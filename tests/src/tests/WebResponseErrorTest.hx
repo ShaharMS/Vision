@@ -4,6 +4,9 @@ import tests.support.ExceptionAssertions;
 import utest.Assert;
 import vision.exceptions.WebResponseError;
 
+/**
+	Requested resource and reason in a web loading diagnostic.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class WebResponseErrorTest extends utest.Test {

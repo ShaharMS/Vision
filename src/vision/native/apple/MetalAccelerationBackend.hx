@@ -21,6 +21,9 @@ import vision.native.portable.CpuAccelerationBackend;
 	can differ at quantization boundaries. Commit blocks and keeps its result on the GPU.
 **/
 class MetalAccelerationBackend extends CpuAccelerationBackend {
+	/**
+		Attempts the shared Metal desktop batch path. The portable implementation handles queues that cannot complete on the device.
+	**/
 	override function execute(mode:ImageCommitMode):Image {
 		final result = DesktopImageStorage.execute(source, commands, mode, initialView);
 		return result == null ? super.execute(mode) : result;

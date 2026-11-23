@@ -9,16 +9,14 @@ import format.png.Tools as PngTools;
 import format.bmp.Reader as BmpReader;
 import format.bmp.Tools as BmpTools;
 
+/**
+	Reads PNG and BMP with the optional format library and copies the decoded pixels into Vision storage.
+**/
 @:access(vision.ds.Image)
 class FormatImageLoader {
     
     /**
-        Load an image from bytes.
-
-        @param bytes The bytes of the image, in PNG format
-        @return The loaded image, or an transparent 1x1 image on invalid input when `vision_quiet` is enabled
-        @throws ImageLoadingFailed if the loaded image is not a PNG
-        @throws ImageLoadingFailed if the PNG has incorrect header data.
+        Reads PNG headers and pixel data, then converts the extracted channel order to packed ARGB. Invalid input raises ImageLoadingFailed unless quiet mode returns a fallback raster.
     **/
     public static function png(bytes:ByteArray):Image {
         try {
@@ -49,12 +47,7 @@ class FormatImageLoader {
     }
 
     /**
-        Load an image from bytes.
-
-        @param bytes The bytes of the image, in BMP format
-        @return The loaded image, or an transparent 1x1 image on invalid input when `vision_quiet` is enabled
-        @throws ImageLoadingFailed if the loaded image is not a BMP
-        @throws ImageLoadingFailed if the BMP has incorrect header data, and reports it has more bytes than it should.
+        Reads the BMP header and ARGB raster through format. Invalid input raises ImageLoadingFailed unless quiet mode returns a fallback raster.
     **/
     public static function bmp(bytes:ByteArray):Image {
         try {

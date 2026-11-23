@@ -23,22 +23,20 @@ import vision.exceptions.HoughEdgeImageSizeMismatch;
 using vision.algorithms.Canny;
 
 /**
-	Hough feature detection for lines and circles.
+	Detects lines, segments and circles by counting votes for geometric
+	parameters. A line normal with angle theta determines the signed distance
+	rho of a point from the origin along that normal. For each tested angle, an
+	edge point votes for the line passing through it at that distance. Points
+	from the same line agree in the same angle and distance bin, producing a peak.
 
-	This class only performs feature extraction. Visualization belongs in `Vision`
-	or caller code.
+	Segment detection first finds candidate lines, then walks their bounded
+	pixel paths. Runs with enough edge support become segments, and nearby
+	fragments of the same physical line can merge. Circle detection searches
+	candidate radii and has edge pixels vote for possible centers. Peaks are
+	verified against perimeter evidence and ranked before removing duplicates.
 
-	Three transforms live here:
-
-	1. **Standard line Hough** — edge pixels vote in `(rho, theta)` space; peaks
-	   become `Ray2D` lines.
-	2. **Probabilistic line Hough** — reuses standard candidates, then extracts
-	   bounded `Line2D` segments from supported edge runs along each candidate.
-	3. **Circle Hough** — votes for circle centers and radii from Canny edges and
-	   returns `Circle2D` geometry.
-
-	Application wrappers: `Vision.houghLineSegmentDetection(...)`,
-	`Vision.houghCircleDetection(...)`.
+	The public Vision wrappers provide line segment, circle and related
+	feature detection. The results here are geometry for caller-controlled drawing.
 **/
 @:allow(tests.HoughStandardTest)
 @:allow(tests.HoughProbabilisticTest)
@@ -64,7 +62,7 @@ class Hough {
 	}
 
 	/**
-		Same accumulator path as `detectLines(...)`, but votes from explicit `(x, y)` points.
+		Casts one equal-weight vote per supplied point for each tested normal angle. Width and height set the range of line distances and the final clipping rectangle.
 	**/
 	public static function detectLinesFromPoints(points:Array<Point2D>, width:Int, height:Int, ?options:HoughLineOptions):Array<Ray2D> {
 		var lineOptions = options == null ? new HoughLineOptions() : options;
@@ -90,11 +88,7 @@ class Hough {
 	}
 
 	/**
-		Detects circles with a gradient-guided center accumulator.
-
-		Input is grayscaled, optionally median-filtered, edge-detected, then searched
-		over the configured radius range. Accumulator votes stay internal; only
-		`Circle2D` geometry is returned.
+		Converts the input to grayscale, optionally reduces noise with median blur, and extracts edges. Tests the configured radii and votes for centers along edge gradients. When the primary search yields no candidates, a perimeter vote fallback considers centers at the tested distance from edge pixels.
 	**/
 	public static function detectCircles(image:Image, ?options:HoughCircleOptions):Array<Circle2D> {
 		var circleOptions = options == null ? new HoughCircleOptions() : options;
@@ -223,11 +217,11 @@ class Hough {
 		var y = Std.int(Math.round(clipped.start.y));
 		var endX = Std.int(Math.round(clipped.end.x));
 		var endY = Std.int(Math.round(clipped.end.y));
-		var dx = Math.abs(endX - x);
-		var dy = Math.abs(endY - y);
+		var horizontalDistance = Math.abs(endX - x);
+		var verticalDistance = Math.abs(endY - y);
 		var stepX = x < endX ? 1 : -1;
 		var stepY = y < endY ? 1 : -1;
-		var error = dx - dy;
+		var error = horizontalDistance - verticalDistance;
 
 		while (true) {
 			var point = new Point2D(x, y);
@@ -253,12 +247,12 @@ class Hough {
 			previousPoint = point;
 			if (x == endX && y == endY) break;
 			var doubledError = error * 2;
-			if (doubledError > -dy) {
-				error -= dy;
+			if (doubledError > -verticalDistance) {
+				error -= verticalDistance;
 				x += stepX;
 			}
-			if (doubledError < dx) {
-				error += dx;
+			if (doubledError < horizontalDistance) {
+				error += horizontalDistance;
 				y += stepY;
 			}
 		}
@@ -306,47 +300,47 @@ class Hough {
 	/**
 		Returns whether two extracted segments are the same physical line and close enough to merge.
 	**/
-	static function probabilisticSegmentsShouldMerge(lhs:ProbabilisticSegment, rhs:ProbabilisticSegment, options:ProbabilisticHoughLineOptions):Bool {
+	static function probabilisticSegmentsShouldMerge(first:ProbabilisticSegment, second:ProbabilisticSegment, options:ProbabilisticHoughLineOptions):Bool {
 		var anglePadding = Math.max(options.thetaResolution * 2, Math.PI / 90);
 		var rhoPadding = Math.max(options.rhoResolution * 2, 0.75);
-		if (angleDifference(lhs.candidateTheta, rhs.candidateTheta) > anglePadding) return false;
-		if (Math.abs(lhs.candidateRho - rhs.candidateRho) > rhoPadding) return false;
+		if (angleDifference(first.candidateTheta, second.candidateTheta) > anglePadding) return false;
+		if (Math.abs(first.candidateRho - second.candidateRho) > rhoPadding) return false;
 
-		var reference = lhs.line.length >= rhs.line.length ? lhs.line : rhs.line;
+		var reference = first.line.length >= second.line.length ? first.line : second.line;
 		if (reference.length <= 0) return false;
 		var axisX = (reference.end.x - reference.start.x) / reference.length;
 		var axisY = (reference.end.y - reference.start.y) / reference.length;
 		var origin = reference.start;
 
-		for (point in [lhs.line.start, lhs.line.end, rhs.line.start, rhs.line.end]) {
+		for (point in [first.line.start, first.line.end, second.line.start, second.line.end]) {
 			var offset = Math.abs((point.x - origin.x) * -axisY + (point.y - origin.y) * axisX);
 			if (offset > 0.500001) return false;
 		}
 
-		var lhsStart = projectionOnAxis(lhs.line.start, origin, axisX, axisY);
-		var lhsEnd = projectionOnAxis(lhs.line.end, origin, axisX, axisY);
-		var rhsStart = projectionOnAxis(rhs.line.start, origin, axisX, axisY);
-		var rhsEnd = projectionOnAxis(rhs.line.end, origin, axisX, axisY);
-		var lhsMin = Math.min(lhsStart, lhsEnd);
-		var lhsMax = Math.max(lhsStart, lhsEnd);
-		var rhsMin = Math.min(rhsStart, rhsEnd);
-		var rhsMax = Math.max(rhsStart, rhsEnd);
-		var gap = lhsMax < rhsMin ? rhsMin - lhsMax : (rhsMax < lhsMin ? lhsMin - rhsMax : 0.0);
+		var firstStartProjection = projectionOnAxis(first.line.start, origin, axisX, axisY);
+		var firstEndProjection = projectionOnAxis(first.line.end, origin, axisX, axisY);
+		var secondStartProjection = projectionOnAxis(second.line.start, origin, axisX, axisY);
+		var secondEndProjection = projectionOnAxis(second.line.end, origin, axisX, axisY);
+		var firstMinimumProjection = Math.min(firstStartProjection, firstEndProjection);
+		var firstMaximumProjection = Math.max(firstStartProjection, firstEndProjection);
+		var secondMinimumProjection = Math.min(secondStartProjection, secondEndProjection);
+		var secondMaximumProjection = Math.max(secondStartProjection, secondEndProjection);
+		var gap = firstMaximumProjection < secondMinimumProjection ? secondMinimumProjection - firstMaximumProjection : (secondMaximumProjection < firstMinimumProjection ? firstMinimumProjection - secondMaximumProjection : 0.0);
 		return gap <= Math.max(1.0, options.maxLineGap + 1.0);
 	}
 
 	/**
 		Builds the smallest segment that covers both input segments when they are colinear.
 	**/
-	static function longestSpan(lhs:Line2D, rhs:Line2D):Line2D {
-		var reference = lhs.length >= rhs.length ? lhs : rhs;
-		if (reference.length <= 0) return lhs;
+	static function longestSpan(first:Line2D, second:Line2D):Line2D {
+		var reference = first.length >= second.length ? first : second;
+		if (reference.length <= 0) return first;
 		var axisX = (reference.end.x - reference.start.x) / reference.length;
 		var axisY = (reference.end.y - reference.start.y) / reference.length;
 		var origin = reference.start;
-		var minProjection = projectionOnAxis(lhs.start, origin, axisX, axisY);
+		var minProjection = projectionOnAxis(first.start, origin, axisX, axisY);
 		var maxProjection = minProjection;
-		for (point in [lhs.end, rhs.start, rhs.end]) {
+		for (point in [first.end, second.start, second.end]) {
 			var projection = projectionOnAxis(point, origin, axisX, axisY);
 			if (projection < minProjection) minProjection = projection;
 			if (projection > maxProjection) maxProjection = projection;
@@ -531,27 +525,27 @@ class Hough {
 	}
 
 	/** Sorts line candidates by votes, then theta, then rho. **/
-	static function compareLineCandidates(lhs:HoughLineCandidate, rhs:HoughLineCandidate):Int {
-		if (lhs.votes != rhs.votes) return lhs.votes > rhs.votes ? -1 : 1;
-		if (lhs.ray.theta != rhs.ray.theta) return lhs.ray.theta < rhs.ray.theta ? -1 : 1;
-		return lhs.ray.rho < rhs.ray.rho ? -1 : (lhs.ray.rho > rhs.ray.rho ? 1 : 0);
+	static function compareLineCandidates(first:HoughLineCandidate, second:HoughLineCandidate):Int {
+		if (first.votes != second.votes) return first.votes > second.votes ? -1 : 1;
+		if (first.ray.theta != second.ray.theta) return first.ray.theta < second.ray.theta ? -1 : 1;
+		return first.ray.rho < second.ray.rho ? -1 : (first.ray.rho > second.ray.rho ? 1 : 0);
 	}
 
 	/** Sorts circle candidates by votes, then radius, then center position. **/
-	static function compareCircleCandidates(lhs:HoughCircleCandidate, rhs:HoughCircleCandidate):Int {
-		if (lhs.votes != rhs.votes) return lhs.votes > rhs.votes ? -1 : 1;
-		if (lhs.circle.radius != rhs.circle.radius) return lhs.circle.radius > rhs.circle.radius ? -1 : 1;
-		if (lhs.circle.center.y != rhs.circle.center.y) return lhs.circle.center.y < rhs.circle.center.y ? -1 : 1;
-		return lhs.circle.center.x < rhs.circle.center.x ? -1 : (lhs.circle.center.x > rhs.circle.center.x ? 1 : 0);
+	static function compareCircleCandidates(first:HoughCircleCandidate, second:HoughCircleCandidate):Int {
+		if (first.votes != second.votes) return first.votes > second.votes ? -1 : 1;
+		if (first.circle.radius != second.circle.radius) return first.circle.radius > second.circle.radius ? -1 : 1;
+		if (first.circle.center.y != second.circle.center.y) return first.circle.center.y < second.circle.center.y ? -1 : 1;
+		return first.circle.center.x < second.circle.center.x ? -1 : (first.circle.center.x > second.circle.center.x ? 1 : 0);
 	}
 
 	/** Sorts extracted segments by support votes, candidate strength, and geometry. **/
-	static function compareProbabilisticSegments(lhs:ProbabilisticSegment, rhs:ProbabilisticSegment):Int {
-		if (lhs.supportVotes != rhs.supportVotes) return lhs.supportVotes > rhs.supportVotes ? -1 : 1;
-		if (lhs.candidateVotes != rhs.candidateVotes) return lhs.candidateVotes > rhs.candidateVotes ? -1 : 1;
-		if (lhs.line.length != rhs.line.length) return lhs.line.length > rhs.line.length ? -1 : 1;
-		if (lhs.line.start.y != rhs.line.start.y) return lhs.line.start.y < rhs.line.start.y ? -1 : 1;
-		return lhs.line.start.x < rhs.line.start.x ? -1 : (lhs.line.start.x > rhs.line.start.x ? 1 : 0);
+	static function compareProbabilisticSegments(first:ProbabilisticSegment, second:ProbabilisticSegment):Int {
+		if (first.supportVotes != second.supportVotes) return first.supportVotes > second.supportVotes ? -1 : 1;
+		if (first.candidateVotes != second.candidateVotes) return first.candidateVotes > second.candidateVotes ? -1 : 1;
+		if (first.line.length != second.line.length) return first.line.length > second.line.length ? -1 : 1;
+		if (first.line.start.y != second.line.start.y) return first.line.start.y < second.line.start.y ? -1 : 1;
+		return first.line.start.x < second.line.start.x ? -1 : (first.line.start.x > second.line.start.x ? 1 : 0);
 	}
 
 	/** Scalar projection of a point onto a unit axis through `origin`. **/
@@ -560,8 +554,8 @@ class Hough {
 	}
 
 	/** Smallest angular distance between two theta values in `[0, pi/2]`. **/
-	static function angleDifference(lhs:Float, rhs:Float):Float {
-		var diff = Math.abs(lhs - rhs);
+	static function angleDifference(first:Float, second:Float):Float {
+		var diff = Math.abs(first - second);
 		return diff > Math.PI / 2 ? Math.PI - diff : diff;
 	}
 

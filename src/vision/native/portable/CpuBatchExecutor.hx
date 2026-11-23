@@ -13,6 +13,13 @@ import vision.exceptions.VisionError;
 /** Executes ordered batch commands using packed CPU pixels. **/
 @:noCompletion
 class CpuBatchExecutor {
+	/**
+		Applies queued commands in order to a working copy of the source. Selection
+		commands change the working view. Crop translates that view and resize scales
+		it. A new-image commit returns the working raster without a view. An in-place
+		commit copies the completed pixels back only after checking the dimensions,
+		and keeps the original selection attached to the source.
+	**/
 	public static function execute(source:Image, commands:Array<ImageCommand>, mode:ImageCommitMode, initialView:Null<ImageView>):Image {
 		var result = source.clone().setView(initialView);
 		for (command in commands) switch command {

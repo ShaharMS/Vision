@@ -13,6 +13,9 @@ import vision.formats._internal.fonts.FontTable;
 import vision.formats._internal.fonts.otf.GposKerning;
 import vision.exceptions.FontLoadingError;
 
+/**
+	In-memory fonts for portable glyph loading, shaping, placement and rasterization.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 @:access(vision.ds.Font)
@@ -202,6 +205,9 @@ class PortableTextTest extends utest.Test {
 		Assert.same([character], glyph.getRepresentations());
 	}
 
+	/**
+		Builds an in-memory font fixture whose character map includes the supplied code point.
+	**/
 	function fontWithSingleCharacter(code:Int):Font {
 		final data = Base64.decode(fixture);
 		final cmap = new BytesOutput();

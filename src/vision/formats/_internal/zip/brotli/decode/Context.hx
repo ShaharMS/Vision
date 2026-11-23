@@ -1,9 +1,8 @@
 package vision.formats._internal.zip.brotli.decode;
 
 /**
- * ...
- * @author
- */
+	Byte lookup tables for choosing literal contexts from previously decoded bytes.
+**/
 class Context
 {
 
@@ -147,6 +146,9 @@ static public var kContextLookup:Array<UInt> = [
   768, 512
 ];
 
+	/**
+		Creates a utility instance with no per-instance context state.
+	**/
 	public function new()
 	{
 

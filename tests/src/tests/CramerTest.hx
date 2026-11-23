@@ -8,10 +8,16 @@ import vision.exceptions.InvalidCramerCoefficientsMatrix;
 import vision.exceptions.InvalidCramerSetup;
 import vision.exceptions.SingularMatrixError;
 
+/**
+	Linear system solutions and diagnostics for incompatible coefficient shapes.
+**/
 @:access(vision.algorithms.Cramer)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class CramerTest extends utest.Test {
+	/**
+		Checks each solved variable against its expected value.
+	**/
 	function assertSolution(expected:Array<Float>, actual:Array<Float>):Void {
 		for (index in 0...expected.length) {
 			ApproxAssertions.equalsFloat(expected[index], actual[index]);

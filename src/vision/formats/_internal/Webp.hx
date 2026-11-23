@@ -14,6 +14,9 @@ import vision.formats._internal.images.webp.WebpLossy;
 /** RIFF container for still WebP images. **/
 @:noCompletion
 class Webp {
+	/**
+		Finds and decodes one VP8 or VP8L payload in a RIFF WebP container. VP8 can use a preceding alpha chunk. Animated containers require the animation decoder.
+	**/
 	public static function read(bytes:ByteArray):Image {
 		try {
 			var lossless:WebpBits = null;
@@ -44,6 +47,9 @@ class Webp {
 		}
 	}
 
+	/**
+		Encodes a still image as a lossless VP8L payload wrapped in a RIFF WebP container.
+	**/
 	public static function write(image:Image):ByteArray {
 		if (image.width < 1 || image.height < 1 || image.width > 16384 || image.height > 16384 || image.width * image.height > 32000000)
 			throw new ImageSavingFailed(WEBP, "Invalid lossless WebP dimensions.");

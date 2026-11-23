@@ -6,6 +6,9 @@ import utest.Assert;
 import vision.exceptions.ImageLoadingFailed;
 import vision.formats.ImageIO;
 
+/**
+	External VP8 fixtures with still, alpha and animation decoding.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class LossyWebpTest extends utest.Test {

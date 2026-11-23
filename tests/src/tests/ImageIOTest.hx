@@ -6,6 +6,9 @@ import utest.Assert;
 import vision.exceptions.LibraryRequired;
 import vision.formats.ImageIO;
 
+/**
+	Stable conversion entry points and byte-format round trips.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ImageIOTest extends utest.Test {

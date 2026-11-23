@@ -1,5 +1,11 @@
 package vision.formats._internal.fonts;
 
+/**
+	Shared interpretation of OpenType layout tables. Chooses the requested
+	script or the default script, then indexes the active default-language
+	features. Coverage entries map glyph IDs to record indices. Class tables
+	group glyphs so one rule can match several glyphs.
+**/
 @:noCompletion
 class OpenTypeLookups {
 	public final table:FontTable;
@@ -7,6 +13,9 @@ class OpenTypeLookups {
 	final features = new Map<String, Array<Int>>();
 	final glyphClasses:Null<FontTable>;
 
+	/**
+		Reads the default system for the requested script when present, and collects lookup numbers per active feature.
+	**/
 	public function new(table:FontTable, gdef:Null<FontTable>, scriptTag:String) {
 		this.table = table;
 		final classOffset = gdef == null ? 0 : gdef.u16(4);
@@ -40,19 +49,34 @@ class OpenTypeLookups {
 		}
 	}
 
+	/**
+		Returns lookup numbers for the requested feature tag, or an empty array when inactive.
+	**/
 	public function feature(tag:String):Array<Int> {
 		final found = features.get(tag);
 		return found == null ? [] : found;
 	}
 
+	/**
+		Resolves a lookup number to a table-relative offset. Returns zero when the lookup number exceeds the list.
+	**/
 	public function lookup(id:Int):Int return id >= table.u16(list) ? 0 : list + table.u16(list + 2 + id * 2);
 
+	/**
+		Returns a glyph’s GDEF category, defaulting to class zero when it is unavailable.
+	**/
 	public function glyphClass(glyph:Int):Int {
 		return glyphClasses == null ? 0 : readClass(glyphClasses, 0, glyph);
 	}
 
+	/**
+		Reads a glyph class from the class definition at the supplied table-relative offset.
+	**/
 	public function classAt(offset:Int, glyph:Int):Int return readClass(table, offset, glyph);
 
+	/**
+		Looks for the glyph in either a contiguous indexed class table or sorted inclusive ranges.
+	**/
 	static function readClass(data:FontTable, offset:Int, glyph:Int):Int {
 		if (glyph < 0) return 0;
 		switch data.u16(offset) {
@@ -70,32 +94,38 @@ class OpenTypeLookups {
 		return 0;
 	}
 
+	/**
+		Applies lookup flags to base, ligature and mark classes, and skips deleted glyph slots.
+	**/
 	public function ignored(glyph:Int, flags:Int):Bool {
 		final category = glyphClass(glyph);
 		return glyph == -1 || (category >= 1 && category <= 3 && (flags & (1 << category)) != 0);
 	}
 
+	/**
+		Returns the index of a covered glyph in the table’s ordered coverage, or -1 when uncovered.
+	**/
 	public function coverage(offset:Int, glyph:Int):Int {
 		switch table.u16(offset) {
 			case 1:
-				var lo = 0;
-				var hi = table.u16(offset + 2);
-				while (lo < hi) {
-					final mid = (lo + hi) >> 1;
-					final value = table.u16(offset + 4 + mid * 2);
-					if (value == glyph) return mid;
-					if (value < glyph) lo = mid + 1;
-					else hi = mid;
+				var lowerIndex = 0;
+				var upperIndex = table.u16(offset + 2);
+				while (lowerIndex < upperIndex) {
+					final middleIndex = (lowerIndex + upperIndex) >> 1;
+					final value = table.u16(offset + 4 + middleIndex * 2);
+					if (value == glyph) return middleIndex;
+					if (value < glyph) lowerIndex = middleIndex + 1;
+					else upperIndex = middleIndex;
 				}
 			case 2:
-				var lo = 0;
-				var hi = table.u16(offset + 2);
-				while (lo < hi) {
-					final mid = (lo + hi) >> 1;
-					final row = offset + 4 + mid * 6;
+				var lowerIndex = 0;
+				var upperIndex = table.u16(offset + 2);
+				while (lowerIndex < upperIndex) {
+					final middleIndex = (lowerIndex + upperIndex) >> 1;
+					final row = offset + 4 + middleIndex * 6;
 					final first = table.u16(row);
-					if (glyph < first) hi = mid;
-					else if (glyph > table.u16(row + 2)) lo = mid + 1;
+					if (glyph < first) upperIndex = middleIndex;
+					else if (glyph > table.u16(row + 2)) lowerIndex = middleIndex + 1;
 					else return table.u16(row + 4) + glyph - first;
 				}
 			default:
@@ -103,15 +133,17 @@ class OpenTypeLookups {
 		return -1;
 	}
 
-	/** Matches the coverage arrays of a format 3 chained context subtable. **/
-	public function context(sub:Int, glyphs:Array<Int>, index:Int, flags:Int, next:(Int, Int, Int)->Int):Null<{inputs:Array<Int>, records:Int}> {
-		var offset = sub + 2;
+	/**
+		Matches backtrack, input and lookahead coverage in sequence, skipping ignored glyphs via next. Returns input positions and the lookup-record offset on success.
+	**/
+	public function context(subtableOffset:Int, glyphs:Array<Int>, index:Int, flags:Int, next:(Int, Int, Int)->Int):Null<{inputs:Array<Int>, records:Int}> {
+		var offset = subtableOffset + 2;
 		var position = index;
 		final backtrack = table.u16(offset);
 		offset += 2;
 		for (_ in 0...backtrack) {
 			position = next(position, -1, flags);
-			if (position < 0 || coverage(sub + table.u16(offset), glyphs[position]) < 0) return null;
+			if (position < 0 || coverage(subtableOffset + table.u16(offset), glyphs[position]) < 0) return null;
 			offset += 2;
 		}
 		final inputCount = table.u16(offset);
@@ -120,7 +152,7 @@ class OpenTypeLookups {
 		final inputs = [];
 		for (i in 0...inputCount) {
 			if (i != 0) position = next(position, 1, flags);
-			if (position < 0 || coverage(sub + table.u16(offset), glyphs[position]) < 0) return null;
+			if (position < 0 || coverage(subtableOffset + table.u16(offset), glyphs[position]) < 0) return null;
 			inputs.push(position);
 			offset += 2;
 		}
@@ -128,7 +160,7 @@ class OpenTypeLookups {
 		offset += 2;
 		for (_ in 0...lookahead) {
 			position = next(position, 1, flags);
-			if (position < 0 || coverage(sub + table.u16(offset), glyphs[position]) < 0) return null;
+			if (position < 0 || coverage(subtableOffset + table.u16(offset), glyphs[position]) < 0) return null;
 			offset += 2;
 		}
 		return {inputs: inputs, records: offset};

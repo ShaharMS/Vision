@@ -206,6 +206,9 @@ class ArabicJoining {
 	/** Stable ordering of Arabic marks before GSUB, with shadda nearest its base. **/
 	public static function reorderMarks(codes:Array<Int>):Void reorder(codes, markRank);
 
+	/**
+		Reorders consecutive nonzero-rank marks according to the supplied ordering function.
+	**/
 	static function reorder(codes:Array<Int>, rankFor:Int->Int):Void {
 		for (i in 1...codes.length) {
 			final code = codes[i];
@@ -276,6 +279,9 @@ class ArabicJoining {
 		0xfb1e, 0xfb1e, 26,
 	];
 
+	/**
+		Reorders Hebrew combining marks for shaping. Shin and sin dots sort before vowels in the same mark sequence.
+	**/
 	public static function reorderHebrewMarks(codes:Array<Int>):Void {
 		reorder(codes, code -> {
 			final rank = findRange(code, hebrewClasses);
@@ -284,6 +290,9 @@ class ArabicJoining {
 		});
 	}
 
+	/**
+		Returns the ordering rank for an Arabic combining mark. Zero indicates a character outside the ranked group.
+	**/
 	static function markRank(code:Int):Int {
 		final rank = findRange(code, combiningClasses);
 		final firstVowelClass = 27;
@@ -292,6 +301,9 @@ class ArabicJoining {
 		return rank >= firstVowelClass && rank < shaddaClass ? rank + 1 : rank;
 	}
 
+	/**
+		Binary searches sorted inclusive code point ranges and returns the matching property value.
+	**/
 	static function findRange(code:Int, ranges:Array<Int>):Int {
 		var low = 0;
 		var high = Std.int(ranges.length / RANGE_STRIDE);
@@ -305,7 +317,16 @@ class ArabicJoining {
 		return 0;
 	}
 
+	/**
+		Reports whether the joining type connects to the previous logical character.
+	**/
 	public static inline function joinsPrevious(type:Int):Bool return (type & JOINS_PREVIOUS) != 0;
+	/**
+		Reports whether the joining type connects to the next logical character.
+	**/
 	public static inline function joinsNext(type:Int):Bool return (type & JOINS_NEXT) != 0;
+	/**
+		Reports whether a character is skipped when looking for joining neighbors.
+	**/
 	public static inline function isTransparent(type:Int):Bool return type == TRANSPARENT;
 }

@@ -36,6 +36,9 @@ class WebGLAccelerationBackend extends CpuAccelerationBackend {
 		return this;
 	}
 
+	/**
+		Checks the entire queue for supported transforms, then executes on a working GPU image. If the queue or graphics context cannot be used, executes the original batch on the CPU.
+	**/
 	override function execute(mode:ImageCommitMode):Image {
 		if (commands.length == 0) return super.execute(mode);
 		for (command in commands) switch command {

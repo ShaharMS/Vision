@@ -6,6 +6,9 @@ import vision.ds.Matrix2D;
 import vision.exceptions.MatrixOperationError;
 import vision.exceptions.MatrixOperationError.MatrixError;
 
+/**
+	Operand shape diagnostics for incompatible matrix operations.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class MatrixOperationErrorTest extends utest.Test {
@@ -37,6 +40,9 @@ class MatrixOperationErrorTest extends utest.Test {
 		Assert.isTrue(ExceptionAssertions.messageOf(error).indexOf("Matrix Add Error: Cannot calculate:") == 0);
 	}
 
+	/**
+		Allocates a zero matrix of the requested dimensions for a shape mismatch.
+	**/
 	function createZeroMatrix(width:Int, height:Int):Matrix2D {
 		var matrix = new Matrix2D(width, height);
 		matrix.fill(0);

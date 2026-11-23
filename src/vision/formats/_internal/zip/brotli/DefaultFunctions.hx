@@ -7,33 +7,46 @@ import haxe.ds.Vector;
 @:coreType abstract UInt64_t from UInt { }*/
 
 /**
- * ...
- * @author ...
- */
+	Element-wise memory helpers used by the portable Brotli decoder.
+**/
 class DefaultFunctions
 {
-	@:generic public static function memset<T>(b:Vector<T>, offset:Int, v:T, count) {
+	/** Fills count consecutive vector slots with the supplied value. **/
+	@:generic public static function memset<T>(vector:Vector<T>, offset:Int, value:T, count) {
 		for (i in 0...count)
-		b[offset+i] = v;
+		vector[offset+i] = value;
 	}
-	@:generic public static function memcpy<T>(dst:Vector<T>, dst_offset:Int, src:Vector<T>, src_offset:Int, count) {
+	/** Copies count vector elements in forward order. Use compatible source and destination ranges. **/
+	@:generic public static function memcpy<T>(destination:Vector<T>, destinationOffset:Int, source:Vector<T>, sourceOffset:Int, count) {
 		for (i in 0...count)
-		dst[dst_offset+i] = src[src_offset+i];
+		destination[destinationOffset+i] = source[sourceOffset+i];
 	}
-	public static function memcpyArray(dst:Array<UInt>, dst_offset:Int, src:Array<UInt>, src_offset:Int, count) {
+	/**
+		Copies count unsigned values from one array range to another in forward order.
+	**/
+	public static function memcpyArray(destination:Array<UInt>, destinationOffset:Int, source:Array<UInt>, sourceOffset:Int, count) {
 		for (i in 0...count)
-		dst[dst_offset+i] = src[src_offset+i];
+		destination[destinationOffset+i] = source[sourceOffset+i];
 	}
-	public static function memcpyVectorArray(dst:Vector<UInt>, dst_offset:Int, src:Array<UInt>, src_offset:Int, count) {
+	/**
+		Copies unsigned values from an array range to a vector range.
+	**/
+	public static function memcpyVectorArray(destination:Vector<UInt>, destinationOffset:Int, source:Array<UInt>, sourceOffset:Int, count) {
 		for (i in 0...count)
-		dst[dst_offset+i] = src[src_offset+i];
+		destination[destinationOffset+i] = source[sourceOffset+i];
 	}
-	public static function memcpyArrayVector(dst:Array<UInt>, dst_offset:Int, src:Vector<UInt>, src_offset:Int, count) {
+	/**
+		Copies unsigned values from a vector range to an array range.
+	**/
+	public static function memcpyArrayVector(destination:Array<UInt>, destinationOffset:Int, source:Vector<UInt>, sourceOffset:Int, count) {
 		for (i in 0...count)
-		dst[dst_offset+i] = src[src_offset+i];
+		destination[destinationOffset+i] = source[sourceOffset+i];
 	}
 
 
+	/**
+		Creates an empty helper. The memory operations are static.
+	**/
 	public function new()
 	{
 

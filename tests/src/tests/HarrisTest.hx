@@ -10,6 +10,9 @@ import vision.ds.Matrix2D;
 import vision.ds.specifics.HarrisCornerOptions;
 import vision.ds.specifics.HarrisResponseOptions;
 
+/**
+	Corner response ordering, filtering, sorting and minimum spacing.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class HarrisTest extends utest.Test {
@@ -138,6 +141,9 @@ class HarrisTest extends utest.Test {
 		assertCorner(corners[1], 2, 7);
 	}
 
+	/**
+		Builds a raster with contrasting regions for response comparison.
+	**/
 	function createCornerFixture():Image {
 		var image = new Image(18, 18, Color.BLACK);
 		for (y in 6...15) {
@@ -146,6 +152,9 @@ class HarrisTest extends utest.Test {
 		return image;
 	}
 
+	/**
+		Finds the strongest corner response within the selected rectangle.
+	**/
 	function maxInRegion(matrix:Matrix2D, startX:Int, startY:Int, endX:Int, endY:Int):Float {
 		var maximum = matrix.get(startX, startY);
 		for (y in startY...endY + 1) {
@@ -157,17 +166,26 @@ class HarrisTest extends utest.Test {
 		return maximum;
 	}
 
+	/**
+		Builds a response matrix with peaks at fixed coordinates.
+	**/
 	function createResponseFixture(width:Int, height:Int, peaks:Array<{x:Int, y:Int, value:Float}>):Matrix2D {
 		var response = new Matrix2D(width, height, 0);
 		for (peak in peaks) response.set(peak.x, peak.y, peak.value);
 		return response;
 	}
 
+	/**
+		Compares one detected corner with expected coordinates.
+	**/
 	function assertCorner(corner:IntPoint2D, expectedX:Int, expectedY:Int):Void {
 		Assert.equals(expectedX, corner.x);
 		Assert.equals(expectedY, corner.y);
 	}
 
+	/**
+		Checks for a detected corner within the allowed distance.
+	**/
 	function assertContainsCornerNear(corners:Array<IntPoint2D>, expectedX:Int, expectedY:Int, maximumDistance:Float):Void {
 		for (corner in corners) {
 			var deltaX = corner.x - expectedX;
@@ -177,6 +195,9 @@ class HarrisTest extends utest.Test {
 		Assert.fail('Expected a detected corner near ($expectedX, $expectedY).');
 	}
 
+	/**
+		Checks response ranking and the stable coordinate tie break.
+	**/
 	function assertSortedByStrength(image:Image, corners:Array<IntPoint2D>):Void {
 		var response = Harris.computeResponse(image);
 		for (index in 1...corners.length) {
@@ -190,6 +211,9 @@ class HarrisTest extends utest.Test {
 		}
 	}
 
+	/**
+		Checks the coordinate ordering expected for equal corner scores.
+	**/
 	function isCoordinateOrdered(left:IntPoint2D, right:IntPoint2D):Bool {
 		if (left.y < right.y) return true;
 		if (left.y > right.y) return false;

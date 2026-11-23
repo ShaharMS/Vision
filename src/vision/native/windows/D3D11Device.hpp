@@ -12,6 +12,7 @@
 namespace vision_d3d11 {
 using Microsoft::WRL::ComPtr;
 
+/// Owns the native pixel allocation and records its raster dimensions.
 struct Texture {
     ComPtr<ID3D11Texture2D> pixels;
     ComPtr<ID3D11ShaderResourceView> view;
@@ -19,6 +20,7 @@ struct Texture {
     int width, height;
 };
 
+/// Owns the shared Direct3D 11 device, compute pipeline, and serialized command submission state.
 struct Device {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
@@ -110,11 +112,16 @@ struct Device {
     bool available() const { return parameters != nullptr; }
 };
 
+/// Accesses the shared native device and its command submission state.
 inline Device& device() { static Device instance; return instance; }
+/// Reports whether the device completed initialization.
 inline bool available() { return device().available(); }
+/// Returns the count of image readbacks recorded by the device.
 inline int readbackCount() { return device().readbacks.load(); }
+/// Frees the native raster and its associated allocation.
 inline void release(Texture* texture) { delete texture; }
 
+/// Allocates storage for the requested raster dimensions.
 inline Texture* allocate(int width, int height, const unsigned int* initial = nullptr) {
     if (width <= 0 || height <= 0 || width > 16384 || height > 16384 || !available()) return nullptr;
     auto result = new Texture();
@@ -137,6 +144,7 @@ inline Texture* allocate(int width, int height, const unsigned int* initial = nu
     return result;
 }
 
+/// Creates a native raster and initializes it from packed ARGB bytes.
 inline Texture* upload(int width, int height, const unsigned char* bytes) {
     if (width <= 0 || height <= 0 || width > 16384 || height > 16384 || !available()) return nullptr;
     std::vector<unsigned int> pixels(size_t(width) * height);
@@ -147,6 +155,7 @@ inline Texture* upload(int width, int height, const unsigned char* bytes) {
     return allocate(width, height, pixels.data());
 }
 
+/// Runs the selected filter, reusing a writable resource for eligible selected point operations.
 inline Texture* filter(Texture* source, int width, int height, int mode, int value, double stepX, double stepY,
         int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights, const unsigned char* regionBytes = nullptr, Texture* mask = nullptr) {
     const int* region = reinterpret_cast<const int*>(regionBytes);
@@ -193,6 +202,7 @@ inline Texture* filter(Texture* source, int width, int height, int mode, int val
     return result;
 }
 
+/// Queues a completion query and waits until the device reaches it.
 inline bool synchronize() {
     auto& gpu = device();
     if (!gpu.available()) return false;
@@ -206,6 +216,7 @@ inline bool synchronize() {
     return status == S_OK;
 }
 
+/// Copies the current native raster into a CPU byte buffer.
 inline bool download(Texture* source, unsigned char* bytes) {
     if (!source) return false;
     auto& gpu = device();
@@ -234,6 +245,7 @@ inline bool download(Texture* source, unsigned char* bytes) {
     ++gpu.readbacks;
     return true;
 }
+/// Owns the swapchain and back-buffer resources for a Win32 presentation target.
 struct WindowTarget {
     ComPtr<IDXGISwapChain> swap;
     ComPtr<ID3D11Texture2D> presentation;
@@ -242,6 +254,7 @@ struct WindowTarget {
     int width, height;
 };
 
+/// Creates the Direct3D swapchain and associated presentation state for an HWND.
 inline WindowTarget* openWindow(HWND window, int width, int height) {
     if (!available()) return nullptr;
     auto& gpu = device();
@@ -292,6 +305,7 @@ inline WindowTarget* openWindow(HWND window, int width, int height) {
     return result;
 }
 
+/// Recreates the swapchain buffers for changed drawable geometry.
 inline bool resizeWindow(WindowTarget* window, int width, int height) {
     auto& gpu = device();
     std::lock_guard<std::mutex> lock(gpu.mutex);
@@ -311,8 +325,10 @@ inline bool resizeWindow(WindowTarget* window, int width, int height) {
     return true;
 }
 
+/// Destroys the window presentation state.
 inline void closeWindow(WindowTarget* window) { delete window; }
 
+/// Copies or converts the frame to the swapchain back buffer and presents it.
 inline bool present(WindowTarget* window, Texture* frame) {
     if (!window || !frame || frame->width != window->width || frame->height != window->height) return false;
     auto& gpu = device();
@@ -333,6 +349,7 @@ inline bool present(WindowTarget* window, Texture* frame) {
     return SUCCEEDED(window->swap->Present(0, 0));
 }
 
+/// Composites the source into an existing texture at the requested destination offset.
 inline bool draw(Texture* target, Texture* source, int x, int y, bool invert) {
     if (!target || !source || target == source) return false;
     auto& gpu = device();

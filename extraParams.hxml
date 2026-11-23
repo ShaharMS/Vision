@@ -1,3 +1,4 @@
+# Library build macros. Array access and inline protection check the active target and defines.
 # https://github.com/Laerdal/opentype.hx/issues/2
 # --resource assets/NotoSans-Regular.ttf
 --macro addGlobalMetadata('', '@:build(vision.helpers.Array2DMacro.build())')

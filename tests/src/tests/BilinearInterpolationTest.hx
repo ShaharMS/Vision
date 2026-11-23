@@ -9,6 +9,9 @@ import vision.algorithms.BilinearInterpolation;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Four-neighbor resizing and transparent-pixel neighborhood filling.
+**/
 @:access(vision.algorithms.BilinearInterpolation)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

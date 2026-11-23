@@ -7,15 +7,24 @@ import haxe.ds.Vector;
 using vision.tools.MathTools;
 
 /**
-	An implementation of both the sobel operator & edge detection algorithms
-	by [Shahar Marcus](https://www.github.com/ShaharMS)
+	Estimates brightness changes with horizontal and vertical 3 × 3 derivative grids. This implementation uses weights 3 and 10, the Scharr-style coefficients. A flat patch sums to zero because positive and negative weights balance.
 **/
 class Sobel {
+	/**
+		Returns a grayscale response at the source dimensions. For each pixel,
+		combine the two signed derivatives by taking the square root of the sum of
+		their squares. Truncate each magnitude to an integer, then scale the largest
+		magnitude in the image to 255. If all magnitudes are zero, return the initial
+		blank output.
+	**/
 	public static function convolveWithSobelOperator(image:Image):Image {
 		var edgeColors:Image = new Image(image.width, image.height);
 		var maxGradient = 0;
 		var gradients = new Vector<Int>(image.width * image.height);
 
+		/**
+			Reads clamped source intensity, using the configured grayscale weighting and truncation.
+		**/
 		inline function grayAt(x:Int, y:Int):Int {
 			var color = image.getSafePixel(x, y);
 			return color.grayscale(#if vision_better_grayscale false #else true #end, true).red;
@@ -23,21 +32,21 @@ class Sobel {
 
 		for (i in 0...image.width) {
 			for (j in 0...image.height) {
-				final pos00 = grayAt(i - 1, j - 1);
-				final pos01 = grayAt(i - 1, j);
-				final pos02 = grayAt(i - 1, j + 1);
-				final pos10 = grayAt(i, j - 1);
-				final pos11 = grayAt(i, j);
-				final pos12 = grayAt(i, j + 1);
-				final pos20 = grayAt(i + 1, j - 1);
-				final pos21 = grayAt(i + 1, j);
-				final pos22 = grayAt(i + 1, j + 1);
+				final upperLeft = grayAt(i - 1, j - 1);
+				final leftCenter = grayAt(i - 1, j);
+				final lowerLeft = grayAt(i - 1, j + 1);
+				final upperCenter = grayAt(i, j - 1);
+				final center = grayAt(i, j);
+				final lowerCenter = grayAt(i, j + 1);
+				final upperRight = grayAt(i + 1, j - 1);
+				final rightCenter = grayAt(i + 1, j);
+				final lowerRight = grayAt(i + 1, j + 1);
 
-				final gx = ((-3 * pos00) + (0 * pos01) + (3 * pos02)) + ((-10 * pos10) + (0 * pos11) + (10 * pos12)) + ((-3 * pos20) + (0 * pos21) + (3 * pos22));
-				final gy = ((-3 * pos00) + (-10 * pos01) + (-3 * pos02)) + ((0 * pos10) + (0 * pos11) + (0 * pos12)) + ((3 * pos20) + (10 * pos21) + (3 * pos22));
+				final verticalDifference = ((-3 * upperLeft) + (0 * leftCenter) + (3 * lowerLeft)) + ((-10 * upperCenter) + (0 * center) + (10 * lowerCenter)) + ((-3 * upperRight) + (0 * rightCenter) + (3 * lowerRight));
+				final horizontalDifference = ((-3 * upperLeft) + (-10 * leftCenter) + (-3 * lowerLeft)) + ((0 * upperCenter) + (0 * center) + (0 * lowerCenter)) + ((3 * upperRight) + (10 * rightCenter) + (3 * lowerRight));
 
-				final gradientFloatValue = Math.sqrt((gx * gx) + (gy * gy));
-				final gradient = Std.int(gradientFloatValue);
+				final gradientMagnitude = Math.sqrt((verticalDifference * verticalDifference) + (horizontalDifference * horizontalDifference));
+				final gradient = Std.int(gradientMagnitude);
 				gradients[j * image.width + i] = gradient;
 				if (gradient > maxGradient) maxGradient = gradient;
 			}
@@ -48,8 +57,8 @@ class Sobel {
 		for (i in 0...image.width) {
 			for (j in 0...image.height) {
 				final gradient = gradients[j * image.width + i];
-				final rgb:Int = Std.int(gradient * (255 / maxGradient));
-				edgeColors.setPixel(i, j, 0xff000000 | (rgb << 16) | (rgb << 8) | rgb);
+				final intensity:Int = Std.int(gradient * (255 / maxGradient));
+				edgeColors.setPixel(i, j, 0xff000000 | (intensity << 16) | (intensity << 8) | intensity);
 			}
 		}
 
@@ -57,25 +66,10 @@ class Sobel {
 	}
 
 	/**
-		What does this algorithm do?
-		Basically, it takes 9 pixels chunks each time it performs a calculation, and tries to see how different the
-		colors of the pixels from the left are from the right. for example, lets say this is the chunk:
-
-			 0 ,  0 , 112
-			 0 , 112, 112
-			121, 112, 112
-
-		With the naked eye, we can see that the pixels are very different from each other, and therefore, are edges.
-		The way the algorithm knows it, is: its multiplying the left side by -1, the middle by 0 and the right by 1.
-		Then, it multiplies each edge by 10 and each corner by 3, 
-		and then adding them together:
-
-			 0  *-3 +  0  *-10 + 121 *-3 = -363  |
-			 0  * 0 + 112 * 0 + 112 * 0 =   0    | + = 1483
-			112 * 3 + 112 * 10 + 112 * 3 =  1846 |
-
-		If this value is greater than the threshold, then we declare it an edge. now, were gonna do the same thing
-		for all chunks of the image, and from top to bottom too if needed.
+		Marks a pixel white if either absolute directional derivative exceeds
+		threshold in raw filter units. A second pass checks black mask pixels for
+		pairs of opposite source pixels with red equal to 255, moves a white response
+		to the center, and clears the corresponding neighbors in the output.
 	**/
 	public static function detectEdges(image:Image, threshold:Float):Image {
 		final edges = new Image(image.width, image.height, Color.fromRGBA(0, 0, 0));
@@ -93,15 +87,15 @@ class Sobel {
 					blackAndWhite.getSafePixel(x, y + 1),
 					blackAndWhite.getSafePixel(x + 1, y + 1)
 				];
-				final sobelCalculationIterationLTR = neighbors[0].red * -3
+				final horizontalResponse = neighbors[0].red * -3
 					+ neighbors[3].red * -10 + neighbors[6].red * -3 + neighbors[2].red * 3 + neighbors[5].red * 10 + neighbors[8].red * 3;
-				if (Math.abs(sobelCalculationIterationLTR) > threshold) {
+				if (Math.abs(horizontalResponse) > threshold) {
 					edges.setPixel(x, y, Color.fromRGBA(255, 255, 255));
 					continue;
 				}
-				final sobelCalculationIterationTTB = neighbors[0].red * -3
+				final verticalResponse = neighbors[0].red * -3
 					+ neighbors[1].red * -10 + neighbors[2].red * -3 + neighbors[6].red * 3 + neighbors[7].red * 10 + neighbors[8].red * 3;
-				if (Math.abs(sobelCalculationIterationTTB) > threshold) {
+				if (Math.abs(verticalResponse) > threshold) {
 					edges.setPixel(x, y, Color.fromRGBA(255, 255, 255));
 					continue;
 				}

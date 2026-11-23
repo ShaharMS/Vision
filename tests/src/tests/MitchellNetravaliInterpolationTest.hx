@@ -7,6 +7,9 @@ import vision.algorithms.MitchellNetravaliInterpolation;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Mitchell–Netravali resizing on general and edge-case rasters.
+**/
 @:access(vision.algorithms.MitchellNetravaliInterpolation)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

@@ -2,9 +2,8 @@ package vision.formats._internal.zip.brotli.decode;
 import vision.formats._internal.zip.brotli.decode.prefix.PrefixCodeRange;
 
 /**
- * ...
- * @author
- */
+	Base values and extra-bit counts for Brotli block lengths and insert-and-copy commands.
+**/
 class Prefix
 {
 
@@ -44,6 +43,9 @@ public static var kCopyRangeLut:Array<Int> = [
   0, 8, 0, 8, 16, 0, 16, 8, 16
 ];
 
+	/**
+		Creates a utility instance. The prefix tables are shared by all decoders.
+	**/
 	public function new()
 	{
 

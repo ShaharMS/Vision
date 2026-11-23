@@ -12,6 +12,9 @@ import vision.exceptions.FontLoadingError;
 import vision.exceptions.TextDrawingError;
 import vision.exceptions.VisionError;
 
+/**
+	Browser text rendering, clipping and typed error behavior.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class TextDrawingTest extends utest.Test {

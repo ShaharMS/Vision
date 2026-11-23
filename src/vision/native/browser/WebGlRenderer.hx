@@ -13,6 +13,9 @@ import vision.ds.specifics.ViewRegion;
 import vision.native.ImageBackend.ImageOperation;
 import vision.exceptions.WebGlError;
 
+/**
+	Draws image quads and executes texture transforms in one WebGL 2 context. Display draws blend premultiplied color into the canvas. Transform draws write straight color into the caller’s framebuffer.
+**/
 @:noCompletion
 class WebGlRenderer {
 	static final VERTEX = '#version 300 es
@@ -52,7 +55,7 @@ class WebGlRenderer {
 			color = present ? vec4(rgba.rgb * rgba.a, rgba.a) : rgba;
 		}';
 
-	final gl:WebGL2RenderingContext;
+	final graphicsContext:WebGL2RenderingContext;
 	final program:Program;
 	final rectangle:UniformLocation;
 	final operation:UniformLocation;
@@ -65,131 +68,161 @@ class WebGlRenderer {
 	var width = 0;
 	var height = 0;
 
-	public function new(gl:WebGL2RenderingContext) {
-		this.gl = gl;
+	/**
+		Builds the draw program, allocates the reusable texture and configures premultiplied source-over blending.
+	**/
+	public function new(graphicsContext:WebGL2RenderingContext) {
+		this.graphicsContext = graphicsContext;
 		final vertex = compile(GL.VERTEX_SHADER, VERTEX);
 		final fragment = try {
 			compile(GL.FRAGMENT_SHADER, FRAGMENT);
 		} catch (error:Dynamic) {
-			gl.deleteShader(vertex);
+			graphicsContext.deleteShader(vertex);
 			if (Std.isOfType(error, WebGlError)) throw cast(error, WebGlError);
 			throw new WebGlError(Std.string(error), "WebGL shader");
 		};
-		program = gl.createProgram();
-		gl.attachShader(program, vertex);
-		gl.attachShader(program, fragment);
-		gl.linkProgram(program);
-		gl.deleteShader(vertex);
-		gl.deleteShader(fragment);
-		if (!gl.getProgramParameter(program, GL.LINK_STATUS)) {
-			final message = gl.getProgramInfoLog(program);
-			gl.deleteProgram(program);
+		program = graphicsContext.createProgram();
+		graphicsContext.attachShader(program, vertex);
+		graphicsContext.attachShader(program, fragment);
+		graphicsContext.linkProgram(program);
+		graphicsContext.deleteShader(vertex);
+		graphicsContext.deleteShader(fragment);
+		if (!graphicsContext.getProgramParameter(program, GL.LINK_STATUS)) {
+			final message = graphicsContext.getProgramInfoLog(program);
+			graphicsContext.deleteProgram(program);
 			throw new WebGlError(message, "WebGL link");
 		}
-		rectangle = gl.getUniformLocation(program, "rectangle");
-		operation = gl.getUniformLocation(program, "operation");
-		threshold = gl.getUniformLocation(program, "threshold");
-		present = gl.getUniformLocation(program, "present");
-		masked = gl.getUniformLocation(program, "masked");
-		selectionOrigin = gl.getUniformLocation(program, "selectionOrigin");
-		gl.useProgram(program);
-		gl.uniform1i(gl.getUniformLocation(program, "pixels"), 0);
-		gl.uniform1i(gl.getUniformLocation(program, "selection"), 1);
-		maxSize = gl.getParameter(GL.MAX_TEXTURE_SIZE);
+		rectangle = graphicsContext.getUniformLocation(program, "rectangle");
+		operation = graphicsContext.getUniformLocation(program, "operation");
+		threshold = graphicsContext.getUniformLocation(program, "threshold");
+		present = graphicsContext.getUniformLocation(program, "present");
+		masked = graphicsContext.getUniformLocation(program, "masked");
+		selectionOrigin = graphicsContext.getUniformLocation(program, "selectionOrigin");
+		graphicsContext.useProgram(program);
+		graphicsContext.uniform1i(graphicsContext.getUniformLocation(program, "pixels"), 0);
+		graphicsContext.uniform1i(graphicsContext.getUniformLocation(program, "selection"), 1);
+		maxSize = graphicsContext.getParameter(GL.MAX_TEXTURE_SIZE);
 		texture = createTexture();
-		gl.blendFunc(GL.ONE, GL.ONE_MINUS_SRC_ALPHA);
+		graphicsContext.blendFunc(GL.ONE, GL.ONE_MINUS_SRC_ALPHA);
 	}
 
+	/**
+		Compiles a shader of the requested kind. On failure, deletes the shader and reports the compiler log.
+	**/
 	function compile(kind:Int, source:String):Shader {
-		final shader = gl.createShader(kind);
-		gl.shaderSource(shader, source);
-		gl.compileShader(shader);
-		if (!gl.getShaderParameter(shader, GL.COMPILE_STATUS)) {
-			final message = gl.getShaderInfoLog(shader);
-			gl.deleteShader(shader);
+		final shader = graphicsContext.createShader(kind);
+		graphicsContext.shaderSource(shader, source);
+		graphicsContext.compileShader(shader);
+		if (!graphicsContext.getShaderParameter(shader, GL.COMPILE_STATUS)) {
+			final message = graphicsContext.getShaderInfoLog(shader);
+			graphicsContext.deleteShader(shader);
 			throw new WebGlError(message, "WebGL shader");
 		}
 		return shader;
 	}
 
+	/**
+		Uploads CPU RGBA pixels when the size or content changes, then draws the texture into the canvas.
+	**/
 	public function draw(rgba:Uint8Array, width:Int, height:Int, changed:Bool, x:Int, y:Int, canvasWidth:Int, canvasHeight:Int, invert:Bool):Void {
 		if (width > maxSize || height > maxSize) throw new WebGlError("Image exceeds the WebGL texture size limit", "WebGL draw");
 
-		gl.bindTexture(GL.TEXTURE_2D, texture);
+		graphicsContext.bindTexture(GL.TEXTURE_2D, texture);
 		if (width != this.width || height != this.height) {
-			gl.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, width, height, 0, GL.RGBA, GL.UNSIGNED_BYTE, rgba);
+			graphicsContext.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, width, height, 0, GL.RGBA, GL.UNSIGNED_BYTE, rgba);
 			this.width = width;
 			this.height = height;
 		} else if (changed) {
-			gl.texSubImage2D(GL.TEXTURE_2D, 0, 0, 0, width, height, GL.RGBA, GL.UNSIGNED_BYTE, rgba);
+			graphicsContext.texSubImage2D(GL.TEXTURE_2D, 0, 0, 0, width, height, GL.RGBA, GL.UNSIGNED_BYTE, rgba);
 		}
 		presentTexture(texture, width, height, x, y, canvasWidth, canvasHeight, invert);
 	}
 
+	/**
+		Creates image-owned texture storage when dimensions fit the device and the context remains available.
+	**/
 	public function createImageStorage(width:Int, height:Int):WebGLImageBackend {
-		if (gl.isContextLost() || width <= 0 || height <= 0 || width > maxSize || height > maxSize) return null;
-		return new WebGLImageBackend(this, gl, width, height);
+		if (graphicsContext.isContextLost() || width <= 0 || height <= 0 || width > maxSize || height > maxSize) return null;
+		return new WebGLImageBackend(this, graphicsContext, width, height);
 	}
 
+	/**
+		Creates and binds a texture configured for nearest-neighbor sampling.
+	**/
 	@:allow(vision.native.browser.WebGLImageBackend)
 	function createTexture():Texture {
-		final result = gl.createTexture();
-		gl.bindTexture(GL.TEXTURE_2D, result);
-		gl.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MIN_FILTER, GL.NEAREST);
-		gl.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MAG_FILTER, GL.NEAREST);
+		final result = graphicsContext.createTexture();
+		graphicsContext.bindTexture(GL.TEXTURE_2D, result);
+		graphicsContext.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MIN_FILTER, GL.NEAREST);
+		graphicsContext.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MAG_FILTER, GL.NEAREST);
 		return result;
 	}
 
+	/**
+		Maps the image rectangle from canvas pixels to clip coordinates and draws using source-over blending.
+	**/
 	public function presentTexture(source:Texture, width:Int, height:Int, x:Int, y:Int, canvasWidth:Int, canvasHeight:Int, invert:Bool):Void {
-		gl.bindFramebuffer(GL.FRAMEBUFFER, null);
-		gl.viewport(0, 0, canvasWidth, canvasHeight);
-		gl.enable(GL.BLEND);
-		gl.useProgram(program);
-		gl.uniform4f(rectangle, 2.0 * x / canvasWidth - 1, 1 - 2.0 * y / canvasHeight, 2.0 * width / canvasWidth, -2.0 * height / canvasHeight);
+		graphicsContext.bindFramebuffer(GL.FRAMEBUFFER, null);
+		graphicsContext.viewport(0, 0, canvasWidth, canvasHeight);
+		graphicsContext.enable(GL.BLEND);
+		graphicsContext.useProgram(program);
+		graphicsContext.uniform4f(rectangle, 2.0 * x / canvasWidth - 1, 1 - 2.0 * y / canvasHeight, 2.0 * width / canvasWidth, -2.0 * height / canvasHeight);
 		render(source, invert ? (ImageOperation.Invert : Int) : 0, 0, true);
 	}
 
+	/**
+		Renders a texture operation into the currently bound framebuffer. Uses the selection bounds as a scissor and the mask to skip excluded fragments.
+	**/
 	@:allow(vision.native.browser.WebGLImageBackend)
 	function transformTexture(source:Texture, width:Int, height:Int, operation:ImageOperation, value:Int, ?region:ViewRegion, ?mask:Texture):Void {
-		gl.viewport(0, 0, width, height);
-		gl.disable(GL.BLEND);
-		gl.useProgram(program);
-		gl.uniform4f(rectangle, -1, -1, 2, 2);
+		graphicsContext.viewport(0, 0, width, height);
+		graphicsContext.disable(GL.BLEND);
+		graphicsContext.useProgram(program);
+		graphicsContext.uniform4f(rectangle, -1, -1, 2, 2);
 		if (region != null) {
 			final bounds = region.bounds;
-			gl.enable(GL.SCISSOR_TEST);
-			gl.scissor(bounds.x, bounds.y, bounds.width, bounds.height);
+			graphicsContext.enable(GL.SCISSOR_TEST);
+			graphicsContext.scissor(bounds.x, bounds.y, bounds.width, bounds.height);
 		}
 		render(source, operation, value, false, region, mask);
-		gl.disable(GL.SCISSOR_TEST);
+		graphicsContext.disable(GL.SCISSOR_TEST);
 	}
 
+	/**
+		Binds source and optional selection textures, sets the operation uniforms, and draws a quad as a triangle strip.
+	**/
 	function render(source:Texture, filter:Int, value:Int, forDisplay:Bool, ?region:ViewRegion, ?mask:Texture):Void {
-		gl.activeTexture(GL.TEXTURE0);
-		gl.bindTexture(GL.TEXTURE_2D, source);
-		gl.uniform1i(operation, filter);
-		gl.uniform1i(threshold, value);
-		gl.uniform1i(present, forDisplay ? 1 : 0);
-		gl.uniform1i(masked, mask == null ? 0 : 1);
+		graphicsContext.activeTexture(GL.TEXTURE0);
+		graphicsContext.bindTexture(GL.TEXTURE_2D, source);
+		graphicsContext.uniform1i(operation, filter);
+		graphicsContext.uniform1i(threshold, value);
+		graphicsContext.uniform1i(present, forDisplay ? 1 : 0);
+		graphicsContext.uniform1i(masked, mask == null ? 0 : 1);
 		if (mask != null) {
-			gl.uniform2i(selectionOrigin, region.bounds.x, region.bounds.y);
-			gl.activeTexture(GL.TEXTURE1);
-			gl.bindTexture(GL.TEXTURE_2D, mask);
-			gl.activeTexture(GL.TEXTURE0);
+			graphicsContext.uniform2i(selectionOrigin, region.bounds.x, region.bounds.y);
+			graphicsContext.activeTexture(GL.TEXTURE1);
+			graphicsContext.bindTexture(GL.TEXTURE_2D, mask);
+			graphicsContext.activeTexture(GL.TEXTURE0);
 		}
-		gl.drawArrays(GL.TRIANGLE_STRIP, 0, 4);
+		graphicsContext.drawArrays(GL.TRIANGLE_STRIP, 0, 4);
 	}
 
+	/**
+		Clears the canvas framebuffer with the premultiplied representation of the supplied color.
+	**/
 	public function clear(color:Color):Void {
-		gl.bindFramebuffer(GL.FRAMEBUFFER, null);
+		graphicsContext.bindFramebuffer(GL.FRAMEBUFFER, null);
 		final alpha = color.alpha / 255;
-		gl.clearColor(color.red * alpha / 255, color.green * alpha / 255, color.blue * alpha / 255, alpha);
-		gl.clear(GL.COLOR_BUFFER_BIT);
+		graphicsContext.clearColor(color.red * alpha / 255, color.green * alpha / 255, color.blue * alpha / 255, alpha);
+		graphicsContext.clear(GL.COLOR_BUFFER_BIT);
 	}
 
+	/**
+		Releases the reusable texture and draw program.
+	**/
 	public function dispose():Void {
-		gl.deleteTexture(texture);
-		gl.deleteProgram(program);
+		graphicsContext.deleteTexture(texture);
+		graphicsContext.deleteProgram(program);
 	}
 }
 #end

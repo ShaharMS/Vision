@@ -9,10 +9,16 @@ import vision.ds.Point2D;
 import vision.ds.Point3D;
 import vision.ds.Transform2D;
 
+/**
+	Coefficient access, affine and projective mapping, composition and inversion.
+**/
 @:access(vision.ds.Transform2D)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class Transform2DTest extends utest.Test {
+	/**
+		Creates an identity transform for coefficient tests.
+	**/
 	function createIdentity():Transform2D {
 		return Transform2D.identity();
 	}
@@ -156,6 +162,9 @@ class Transform2DTest extends utest.Test {
 		ApproxAssertions.equalsFloat(5, result.y);
 	}
 
+	/**
+		Compares the transform coefficient matrix with expected rows.
+	**/
 	function assertMatrix(expected:Array<Array<Float>>, actual:Matrix2D):Void {
 		Assert.same(expected, (actual : Array<Array<Float>>));
 	}

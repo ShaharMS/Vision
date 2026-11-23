@@ -11,14 +11,23 @@ import vision.native.ScreenBackend.ScreenDriver;
 class CpuScreenBackend implements ScreenDriver {
 	var frame:Image;
 
+	/**
+		Allocates a black in-memory frame with the requested dimensions.
+	**/
 	public function new(width:Int, height:Int) {
 		frame = new Image(width, height, Color.BLACK);
 	}
 
+	/**
+		Resizes the frame. The position arguments have no effect on an in-memory surface.
+	**/
 	public function setBounds(x:Int, y:Int, width:Int, height:Int):Void {
 		frame = resizedFrame(width, height);
 	}
 
+	/**
+		Returns the existing frame at the same size, or copies overlap into a new black frame.
+	**/
 	function resizedFrame(width:Int, height:Int):Image {
 		if (width == frame.width && height == frame.height) return frame;
 		final result = new Image(width, height, Color.BLACK);
@@ -29,10 +38,16 @@ class CpuScreenBackend implements ScreenDriver {
 		return result;
 	}
 
+	/**
+		Replaces every pixel of the in-memory frame.
+	**/
 	public function clear(color:Color):Void {
 		frame.fillRect(0, 0, frame.width, frame.height, color);
 	}
 
+	/**
+		Blends source pixels over the frame. Computes the source rectangle that fits on the destination before iterating.
+	**/
 	public function draw(image:Image, x:Int, y:Int):Void {
 		final left = Std.int(Math.max(0, -x));
 		final top = Std.int(Math.max(0, -y));
@@ -43,17 +58,35 @@ class CpuScreenBackend implements ScreenDriver {
 				frame.paintPixel(x + column, y + row, image.getPixel(column, row));
 	}
 
+	/**
+		Inverts a copy of the source, then draws it with the usual clipping and blending.
+	**/
 	public function drawInverted(image:Image, x:Int, y:Int):Void {
 		draw(Vision.invert(image.clone()), x, y);
 	}
 
+	/**
+		Returns an independent copy of the current frame.
+	**/
 	public function capture():Image return frame.clone();
+	/**
+		Returns false because the in-memory driver has no presentation modes.
+	**/
 	public function setWindowMode(mode:ScreenWindowMode):Bool return false;
+	/**
+		Returns true because there is no platform event loop or window close event.
+	**/
 	public function processEvents():Bool return true;
+	/**
+		Returns false for the in-memory driver.
+	**/
 	public function hasWindow():Bool return false;
 
 
 
+	/**
+		Drops the frame reference.
+	**/
 	public function dispose():Void {
 		frame = null;
 	}

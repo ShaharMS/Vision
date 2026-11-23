@@ -10,6 +10,9 @@ import vision.exceptions.ImageLoadingFailed;
 import vision.formats.ImageIO;
 import vision.formats.from.FromBytes;
 
+/**
+	Encoder-to-decoder byte round trips and malformed file handling.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class FromBytesTest extends utest.Test {

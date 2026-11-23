@@ -25,6 +25,10 @@ import vision.ds.Image;
 using vision.Vision;
 using vision.tools.MathTools;
 
+	/**
+		Runs the demonstration scenarios enabled by compile-time flags.
+	**/
+/** Development demos and manual rendering checks for Vision. **/
 @:noCompletion class VisionMain {
 	static function main() {
 		var start:Float, end:Float;
@@ -540,6 +544,9 @@ using vision.tools.MathTools;
 
 		#if radix_test
 
+		/**
+			Interleaves the input values with the integer average of each adjacent pair.
+		**/
 		function enrich(arr:Array<Int>) {
 			var sa:Array<Int> = [];
 			for (i in 0...arr.length - 1) {
@@ -549,6 +556,9 @@ using vision.tools.MathTools;
 
 			return sa;
 		}
+		/**
+			Formats a measurement in seconds for the radix comparison.
+		**/
 		function sts(f:Float) {
 			return if (f == 0) "0.000s" else "" + f + "s";
 		}
@@ -638,29 +648,35 @@ using vision.tools.MathTools;
 	}
 	#end
 
+	/**
+		Displays the image pixels in a browser canvas with opaque alpha.
+	**/
 	public static function printImage(image:Image) {
 	#if js
-		var c = Browser.document.createCanvasElement();
-		c.width = image.width;
-		c.height = image.height;
-		var ctx = c.getContext2d();
-		var imageData = ctx.getImageData(0, 0, image.width, image.height);
+		var canvas = Browser.document.createCanvasElement();
+		canvas.width = image.width;
+		canvas.height = image.height;
+		var context = canvas.getContext2d();
+		var imageData = context.getImageData(0, 0, image.width, image.height);
 		var data = imageData.data;
 		for (x in 0...image.width) {
 			for (y in 0...image.height) {
-				var i = (y * image.width + x) * 4;
-				data[i] = image.getPixel(x, y).red;
-				data[i + 1] = image.getPixel(x, y).green;
-				data[i + 2] = image.getPixel(x, y).blue;
-				data[i + 3] = 255; //image.getPixel(x, y).alpha;
+				var pixelOffset = (y * image.width + x) * 4;
+				data[pixelOffset] = image.getPixel(x, y).red;
+				data[pixelOffset + 1] = image.getPixel(x, y).green;
+				data[pixelOffset + 2] = image.getPixel(x, y).blue;
+				data[pixelOffset + 3] = 255; //image.getPixel(x, y).alpha;
 			}
 		}
-		ctx.putImageData(imageData, 0, 0);
-		c.style.padding = "10px";
-		Browser.document.body.appendChild(c);
+		context.putImageData(imageData, 0, 0);
+		canvas.style.padding = "10px";
+		Browser.document.body.appendChild(canvas);
 	#end
 	}
 
+	/**
+		Adds a titled divider between browser demonstration outputs.
+	**/
 	public static function printSectionDivider(title:String) {
 	#if js
 	var div = Browser.document.createDivElement();

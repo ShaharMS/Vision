@@ -4,9 +4,11 @@
 #include <pthread.h>
 
 namespace vision_metal {
+/// Owns an AppKit window, its Metal layer and the pipeline that converts frame pixels for display.
 struct Window {
     id window = nullptr, layer = nullptr, pipeline = nullptr;
     bool closed = false;
+    /// Records the AppKit close notification on the native owner.
     static void didClose(id observer, SEL, id) {
         auto owner = *static_cast<Window**>(object_getIndexedIvars(observer));
         owner->closed = true;
@@ -25,6 +27,7 @@ struct Window {
     }
 };
 
+/// Creates and configures the AppKit window on the main thread and prepares its Metal presentation pipeline.
 inline Window* openWindow(int x, int y, int width, int height, bool visible) {
     if (!available() || !pthread_main_np()) return nullptr;
     Pool pool;
@@ -86,8 +89,10 @@ inline Window* openWindow(int x, int y, int width, int height, bool visible) {
     return result;
 }
 
+/// Destroys the native window owner and associated graphics resources.
 inline void closeWindow(Window* window) { delete window; }
 
+/// Processes pending AppKit events and reports whether the presentation window remains open.
 inline bool pollWindow(Window* window) {
     if (!window || !pthread_main_np()) return false;
     Pool pool;
@@ -99,11 +104,13 @@ inline bool pollWindow(Window* window) {
     return !window->closed;
 }
 
+/// Requests closure through AppKit.
 inline void requestClose(Window* window) {
     Pool pool;
     send(window->window, "performClose:", (id)nullptr);
 }
 
+/// Applies show, minimize, maximize or fullscreen through AppKit.
 inline bool setWindowMode(Window* window, int mode) {
     if (!window || window->closed || !pthread_main_np()) return false;
     Pool pool;
@@ -119,6 +126,7 @@ inline bool setWindowMode(Window* window, int mode) {
     return true;
 }
 
+/// Changes AppKit position and drawable geometry.
 inline void setBounds(Window* window, int x, int y, int width, int height) {
     Pool pool;
     send(window->window, "setContentSize:", CGSizeMake(width,height));
@@ -126,6 +134,7 @@ inline void setBounds(Window* window, int x, int y, int width, int height) {
     send(window->layer, "setDrawableSize:", CGSizeMake(width,height));
 }
 
+/// Converts packed pixels into the current layer drawable, submits it for presentation, and waits for command completion.
 inline bool present(Window* window, Buffer* frame) {
     if (!window || !frame || !pthread_main_np()) return false;
     Pool pool;

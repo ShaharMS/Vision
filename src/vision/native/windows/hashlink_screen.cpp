@@ -9,17 +9,20 @@ enum {
     WINDOW_REPAINT = 2
 };
 
+/// HashLink-managed owner for a Direct3D texture. Its finalizer releases the native allocation.
 struct ImageResource {
     void (*finalize)(ImageResource*);
     vision_d3d11::Texture* texture;
 };
 
+/// Releases the texture if still present and clears the wrapper for safe later finalization.
 static void releaseImage(ImageResource* image) {
     if (!image || !image->texture) return;
     vision_d3d11::release(image->texture);
     image->texture = nullptr;
 }
 
+/// Wraps an allocated texture in a HashLink object with a finalizer.
 static ImageResource* ownImage(vision_d3d11::Texture* texture) {
     if (!texture) return nullptr;
     auto image = static_cast<ImageResource*>(hl_gc_alloc_finalizer(sizeof(ImageResource)));
@@ -28,6 +31,7 @@ static ImageResource* ownImage(vision_d3d11::Texture* texture) {
     return image;
 }
 
+/// Pairs a Win32 window handle with its Direct3D presentation target.
 struct ScreenWindow {
     HWND native;
     vision_d3d11::WindowTarget* target;
@@ -128,6 +132,7 @@ HL_PRIM bool HL_NAME(draw)(ImageResource* target, ImageResource* source, int x, 
     return vision_d3d11::draw(target->texture, source->texture, x, y, invert);
 }
 
+/// Forwards a compute pass to Direct3D. Reuses the existing HashLink owner when the native pass returns the same texture.
 HL_PRIM ImageResource* HL_NAME(filter)(ImageResource* image, int width, int height, int mode, int value,
     double stepX, double stepY, int kernelWidth, int kernelHeight, int x, int y, int w, int h, vbyte* weights, vbyte* region, ImageResource* mask) {
     auto texture = vision_d3d11::filter(image->texture, width, height, mode, value, stepX, stepY,

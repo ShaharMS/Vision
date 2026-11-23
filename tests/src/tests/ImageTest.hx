@@ -11,18 +11,30 @@ import vision.ds.Image;
 import vision.ds.ImageView;
 import vision.ds.Rectangle;
 
+/**
+	Image construction, pixel access and drawing, region selection, geometry and acceleration.
+**/
 @:access(vision.ds.Image)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ImageTest extends utest.Test {
+/**
+	Builds a raster whose colors vary with pixel coordinates.
+**/
 function createImage(width:Int = 4, height:Int = 4):Image {
 return ManualFixtures.coordinateImage(width, height);
 }
 
+/**
+	Builds the selection fixture for image tests.
+**/
 function createView():ImageView {
 return ManualFixtures.rectangleView(1, 1, 2, 1);
 }
 
+/**
+	Returns the fixture color used to check blending.
+**/
 function overlayColor():Color {
 return Color.fromRGBA(255, 255, 255, 128);
 }

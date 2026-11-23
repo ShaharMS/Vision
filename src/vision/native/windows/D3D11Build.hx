@@ -4,7 +4,13 @@ package vision.native.windows;
 import haxe.macro.Context;
 import haxe.io.Path;
 
+/**
+	Compile-time setup for the hxcpp Direct3D 11 implementation.
+**/
 class D3D11Build {
+	/**
+		Registers native headers and links Direct3D 11 and its shader compiler.
+	**/
 	public static function configure():Array<haxe.macro.Expr.Field> {
 		final header = sys.FileSystem.absolutePath(Context.resolvePath("vision/native/windows/D3D11Device.hpp"));
 		final directory = Path.directory(header);

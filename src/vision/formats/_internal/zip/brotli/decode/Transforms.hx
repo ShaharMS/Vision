@@ -3,9 +3,8 @@ import haxe.io.Bytes;
 import vision.formats._internal.zip.brotli.decode.transform.Transform;
 
 /**
- * ...
- * @author
- */
+	Applies the static dictionary’s word transformations, including trimming, case changes, prefixes and suffixes.
+**/
 class Transforms
 {
 //@:enum
@@ -160,6 +159,9 @@ public static var kTransforms:Array<Transform> = [
 static public var kNumTransforms:Int = kTransforms.length;// sizeof(kTransforms) / sizeof(kTransforms[0]);
 
 
+/**
+	Applies the dictionary’s uppercase byte transformation at the given offset and returns how many bytes it consumed.
+**/
 static public function ToUpperCase(p:Bytes,p_off:Int):Int {
   var first:Int = p.get(p_off);
   if (first < 0xc0) {
@@ -178,6 +180,9 @@ static public function ToUpperCase(p:Bytes,p_off:Int):Int {
   return 3;
 }
 
+/**
+	Writes the transformed dictionary word, including any prefix, omission or case operation and suffix. Returns the number of bytes produced.
+**/
 static public function TransformDictionaryWord(
     dst:Bytes, dst_off:Int, word:Bytes, word_off:Int, len:Int, transform:Int):Int {
   var prefix:Bytes = kTransforms[transform].prefix;//const char*
@@ -215,6 +220,9 @@ static public function TransformDictionaryWord(
   return idx;
 }
 
+	/**
+		Creates a utility instance. Dictionary transforms use the shared transform tables.
+	**/
 	public function new()
 	{
 	}

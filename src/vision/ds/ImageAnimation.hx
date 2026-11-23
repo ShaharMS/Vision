@@ -27,6 +27,7 @@ class ImageAnimation {
 
 /** A composited animation frame. **/
 typedef AnimationFrame = {
+	/** Full canvas after compositing this frame. **/
 	final image:Image;
 	/** Display duration in milliseconds. **/
 	final duration:Int;

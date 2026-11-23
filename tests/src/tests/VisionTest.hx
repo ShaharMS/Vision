@@ -18,6 +18,9 @@ import vision.exceptions.MatrixShapeError;
 import vision.exceptions.VisionException;
 import vision.ds.specifics.GaussianKernelSize;
 
+/**
+	Public entry points and delegation to algorithm implementations.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class VisionTest extends utest.Test {

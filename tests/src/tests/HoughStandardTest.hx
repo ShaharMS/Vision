@@ -12,6 +12,9 @@ import vision.ds.Point2D;
 import vision.ds.Ray2D;
 import vision.ds.specifics.HoughLineOptions;
 
+/**
+	Line accumulator sizing, edge voting and recovery of bounded lines.
+**/
 @:access(vision.algorithms.Hough)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
@@ -165,6 +168,9 @@ class HoughStandardTest extends utest.Test {
 		ApproxAssertions.equalsFloat(3, nextPoint.x, 0.001);
 	}
 
+	/**
+		Creates a line voting configuration with the requested threshold.
+	**/
 	function createOptions(voteThreshold:Int):HoughLineOptions {
 		var options = new HoughLineOptions();
 		options.rhoResolution = 0.01;
@@ -172,6 +178,9 @@ class HoughStandardTest extends utest.Test {
 		return options;
 	}
 
+	/**
+		Builds parallel lines with distinct intensities for weighted voting.
+	**/
 	function createWeightedParallelLineImage():Image {
 		var image = new Image(7, 7, Color.BLACK);
 		for (y in 0...7) {
@@ -181,6 +190,9 @@ class HoughStandardTest extends utest.Test {
 		return image;
 	}
 
+	/**
+		Creates perpendicular edge lines for multiple-orientation detection.
+	**/
 	function createOrthogonalCrossImage():Image {
 		var image = AlgorithmFixtures.horizontalLineImage();
 		for (y in 0...image.height) {
@@ -189,6 +201,9 @@ class HoughStandardTest extends utest.Test {
 		return image;
 	}
 
+	/**
+		Extracts edge-image points for the coordinate-driven detector.
+	**/
 	function collectPoints(image:Image):Array<Point2D> {
 		var points:Array<Point2D> = [];
 		image.forEachPixel((x, y, color) -> {
@@ -200,6 +215,9 @@ class HoughStandardTest extends utest.Test {
 		return points;
 	}
 
+	/**
+		Clips detected rays to the image and compares their endpoints.
+	**/
 	function findClippedLine(lines:Array<Ray2D>, width:Int, height:Int, start:Point2D, end:Point2D, tolerance:Float = 0.01):Null<Ray2D> {
 		for (line in lines) {
 			var clipped = line.toLine2D(width, height);
@@ -213,6 +231,9 @@ class HoughStandardTest extends utest.Test {
 		return null;
 	}
 
+	/**
+		Finds the vote count associated with the expected ray.
+	**/
 	function findCandidateVotes(candidates:Array<Dynamic>, ray:Ray2D):Float {
 		for (candidate in candidates) {
 			if (candidate.ray == ray) {
@@ -223,11 +244,17 @@ class HoughStandardTest extends utest.Test {
 		return 0;
 	}
 
+	/**
+		Compares endpoints in either order.
+	**/
 	function matchesEndpoints(actualStart:Point2D, actualEnd:Point2D, expectedStart:Point2D, expectedEnd:Point2D, tolerance:Float):Bool {
 		return (matchesPoint(actualStart, expectedStart, tolerance) && matchesPoint(actualEnd, expectedEnd, tolerance))
 			|| (matchesPoint(actualStart, expectedEnd, tolerance) && matchesPoint(actualEnd, expectedStart, tolerance));
 	}
 
+	/**
+		Checks a point against expected coordinates within tolerance.
+	**/
 	function matchesPoint(actual:Point2D, expected:Point2D, tolerance:Float):Bool {
 		return Math.abs(actual.x - expected.x) <= tolerance && Math.abs(actual.y - expected.y) <= tolerance;
 	}

@@ -3,17 +3,17 @@ package vision.ds;
 import haxe.iterators.ArrayIterator;
 #if !vision_fancy_array_access
 /**
-	A 2D array, faster than an `Array<Array<T>>`.
+	A rectangular grid backed by one row-major array. A cell’s index is its row times the width plus its column.
 **/
 #else
 /**
-	A 2D array, faster than an `Array<Array<T>>`.
+	A rectangular grid backed by one row-major array. A cell’s index is its row times the width plus its column.
 
 	You have fancy array access turned on, so you can get/set elements using the following syntax:
 	```haxe
-	var arr = new Array2D(10, 10);
-	arr[[1, 5]] = 3;
-	trace(arr[[1, 5]]); // 3
+	var grid = new Array2D(10, 10);
+	grid[[1, 5]] = 3;
+	trace(grid[[1, 5]]); // 3
 	```
 **/
 #end
@@ -62,14 +62,14 @@ class Array2D<T> {
 	}
 
 	/**
-		Gets the element at column `x`, row `y`
+		Reads the element at column x and row y using row-major indexing. Supply an in-bounds coordinate.
 	**/
 	public inline function get(x:Int, y:Int):T {
 		return inner[(y * width) + x];
 	}
 
 	/**
-		Sets the element at column `x`, row `y`
+		Writes the element at column x and row y using row-major indexing. Returns the assigned value.
 	**/
 	public inline function set(x:Int, y:Int, val:T) {
 		return inner[x + (y * width)] = val;
@@ -81,8 +81,8 @@ class Array2D<T> {
 		@param val the value to set
 	**/
 	public inline function setMultiple(points:Array<IntPoint2D>, val:T) {
-		for (p in points) {
-			set(p.x, p.y, val);
+		for (point in points) {
+			set(point.x, point.y, val);
 		}
 	}
 
@@ -127,33 +127,33 @@ class Array2D<T> {
 		@return A new `Array2D`, similar to this one.
 	**/
 	public inline function clone():Array2D<T> {
-		var arr = new Array2D(width, height);
-		arr.inner = inner.copy();
-		return arr;
+		var copy = new Array2D(width, height);
+		copy.inner = inner.copy();
+		return copy;
 	}
 
 	/**
-		Gets a string representation of this `Array2D`@:noCompletion 
+		Formats the stored values as rows for diagnostics.
 	**/
 	public inline function toString():String {
-		var str = "\n[[";
+		var description = "\n[[";
 		var counter = 0;
 		for (item in inner) {
 			if (counter < width) {
-				var add = ', $item';
-				if (counter == 0) add = add.substr(2);
-				str += add;
+				var formattedItem = ', $item';
+				if (counter == 0) formattedItem = formattedItem.substr(2);
+				description += formattedItem;
 				counter++;
 			} else {
 				counter = 0;
-				str += "],\n [";
-				var add = '$item';
-				str += add;
+				description += "],\n [";
+				var formattedItem = '$item';
+				description += formattedItem;
 				counter++;
 			}
 		}
 
-		return str.substring(0, str.length) + "]]";
+		return description.substring(0, description.length) + "]]";
 	}
 
 	@:noCompletion inline function get_length():Int {
@@ -183,12 +183,13 @@ class Array2D<T> {
 		return inner[index[0] + (index[1] * height)] = value;
 	}
 
+	/** Copies the entries to an array of rows, preserving row and column order. **/
 	@:to public function to2DArray():Array<Array<T>> {
-		var arr = [];
+		var rows = [];
 		for (y in 0...height) {
-			arr.push(this.row(y));
+			rows.push(this.row(y));
 		}
 
-		return arr;
+		return rows;
 	}
 }

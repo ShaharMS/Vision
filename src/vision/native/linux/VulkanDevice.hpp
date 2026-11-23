@@ -17,6 +17,7 @@
 
 
 namespace vision_vulkan {
+/// Owns the shared Vulkan device, compute pipeline, and serialized command submission state.
 struct Device {
     VkInstance instance = VK_NULL_HANDLE;
     VkDevice logical = VK_NULL_HANDLE;
@@ -162,12 +163,16 @@ struct Device {
 };
 
 // Retain the device through process shutdown because Haxe owns buffer lifetimes.
+/// Accesses the shared native device and its command submission state.
 inline Device& device() { static auto instance = new Device(); return *instance; }
+/// Reports whether the device completed initialization.
 inline bool available() { return device().descriptors != VK_NULL_HANDLE; }
 inline const char* adapterName() { return device().properties.deviceName; }
+/// Returns the count of image readbacks recorded by the device.
 inline int readbackCount() { return device().readbacks.load(); }
 inline bool hardware() { return available() && device().properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU; }
 
+/// Owns the native pixel allocation and records its raster dimensions.
 struct Buffer {
     VkBuffer handle = VK_NULL_HANDLE;
     VkDeviceMemory allocation = VK_NULL_HANDLE;
@@ -208,6 +213,7 @@ struct Buffer {
     }
 };
 
+/// Allocates storage for the requested raster dimensions.
 inline Buffer* allocate(int width, int height, const unsigned char* bytes = nullptr) {
     if (!available() || width <= 0 || height <= 0) return nullptr;
     auto& limits = device().properties.limits;
@@ -219,8 +225,11 @@ inline Buffer* allocate(int width, int height, const unsigned char* bytes = null
     result->height = height;
     return result->initialize(bytes) ? result.release() : nullptr;
 }
+/// Creates a native raster and initializes it from packed ARGB bytes.
 inline Buffer* upload(int width, int height, const unsigned char* bytes) { return allocate(width, height, bytes); }
+/// Frees the native raster and its associated allocation.
 inline void release(Buffer* buffer) { delete buffer; }
+/// Copies the current native raster into a CPU byte buffer.
 inline bool download(Buffer* buffer, unsigned char* bytes) {
     if (!buffer) return false;
     std::memcpy(bytes, buffer->mapped, buffer->size);
@@ -228,6 +237,9 @@ inline bool download(Buffer* buffer, unsigned char* bytes) {
     return true;
 }
 
+/// Records one compute pass, including the buffer barriers, descriptor bindings and dispatch.
+/// Selected passes copy the input first when the result needs separate storage.
+/// The submission completes before the function returns.
 inline bool dispatch(Buffer* source, Buffer* result, int width, int height, int mode, int value, double stepX, double stepY,
         int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights, const unsigned char* regionBytes = nullptr, Buffer* mask = nullptr) {
     const int* region = reinterpret_cast<const int*>(regionBytes);
@@ -319,6 +331,7 @@ inline bool dispatch(Buffer* source, Buffer* result, int width, int height, int 
     vkFreeCommandBuffers(gpu.logical, gpu.commands, 1, &command);
     return status == VK_SUCCESS;
 }
+/// Runs the selected filter, reusing a writable resource for eligible selected point operations.
 inline Buffer* filter(Buffer* source, int width, int height, int mode, int value, double stepX, double stepY,
         int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights,
         const unsigned char* regionBytes = nullptr, Buffer* mask = nullptr) {
@@ -330,6 +343,7 @@ inline Buffer* filter(Buffer* source, int width, int height, int mode, int value
     return dispatch(source, result.get(), width, height, mode, value, stepX, stepY,
         kernelWidth, kernelHeight, x, y, w, h, weights, regionBytes, mask) ? result.release() : nullptr;
 }
+/// Alpha-blends a source raster into the target at the specified pixel offset.
 inline bool composite(Buffer* target, Buffer* source, int x, int y, bool invert) {
     return dispatch(source, target, target->width, target->height, 10, invert ? 1 : 0,
         0, 0, 0, 0, x, y, 0, 0, nullptr);

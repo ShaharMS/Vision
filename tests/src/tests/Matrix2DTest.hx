@@ -6,10 +6,16 @@ import tests.support.ExceptionAssertions;
 import utest.Assert;
 import vision.ds.Matrix2D;
 
+/**
+	Matrix shape, arithmetic, indexing, inversion and row or column edits.
+**/
 @:access(vision.ds.Matrix2D)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class Matrix2DTest extends utest.Test {
+	/**
+		Creates the reference matrix used for indexing and arithmetic tests.
+	**/
 	function createMatrix():Matrix2D {
 		return Matrix2D.createFilled([1, 2], [3, 4]);
 	}
@@ -21,6 +27,9 @@ class Matrix2DTest extends utest.Test {
 		assertMatrix([[0.0, 0.0], [0.0, 0.0]], new Matrix2D(2, 2, 0));
 	}
 
+	/**
+		Compares matrix size and entries against expected rows.
+	**/
 	function assertMatrix(expected:Array<Array<Float>>, actual:Matrix2D):Void {
 		CollectionAssertions.nestedValues(expected, actual.underlying.to2DArray());
 	}

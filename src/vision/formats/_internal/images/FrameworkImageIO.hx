@@ -7,13 +7,19 @@ import vision.exceptions.InvalidHeapsPixelFormat;
 import vision.native.browser.CanvasRenderer;
 #end
 
+/**
+	Copies pixel data between Vision rasters and graphics framework objects. Each adapter is compiled only with its target integration.
+**/
 @:access(vision.ds.Image)
 class FrameworkImageIO {
     #if flixel
+	/**
+		Copies the sprite’sprite RGB pixel data. Returns an empty raster of the sprite size when its pixel buffer is unavailable.
+	**/
 	public static function fromFlxSprite(sprite:flixel.FlxSprite):Image {
 		var image = new Image(Std.int(sprite.width), Std.int(sprite.height));
 		if (sprite.pixels == null) {
-			lime.utils.Log.warn("FrameworkImageIO.fromFlxSprite() - The given sprite's bitmapData is null. An empty image is returned. Is the given FlxSprite not added?");
+			lime.utils.Log.warn("FrameworkImageIO.fromFlxSprite() - The given sprite'sprite bitmapData is null. An empty image is returned. Is the given FlxSprite not added?");
 			return image;
 		}
 		for (x in 0...Std.int(sprite.width)) {
@@ -24,6 +30,9 @@ class FrameworkImageIO {
 		return image;
 	}
 
+	/**
+		Creates a Flixel sprite and writes RGB pixels to its graphic.
+	**/
 	public static function toFlxSprite(image:Image):flixel.FlxSprite {
 		var sprite = new flixel.FlxSprite(0, 0);
 		sprite.makeGraphic(image.width, image.height, 0x00ffffff);
@@ -37,6 +46,9 @@ class FrameworkImageIO {
 	#end
 
 	#if (openfl || flash)
+	/**
+		Copies ARGB pixels from Flash or OpenFL BitmapData into a new raster.
+	**/
 	public static function fromBitmapData(bitmapData:flash.display.BitmapData):Image {
 		var image = new Image(bitmapData.width, bitmapData.height);
 		for (x in 0...bitmapData.width) {
@@ -47,6 +59,9 @@ class FrameworkImageIO {
 		return image;
 	}
 
+	/**
+		Creates transparent-capable BitmapData and writes the source ARGB pixels.
+	**/
 	public static function toBitmapData(image:Image):flash.display.BitmapData {
 		var bitmapData = new flash.display.BitmapData(image.width, image.height, true, 0x00000000);
 		for (x in 0...image.width) {
@@ -57,24 +72,36 @@ class FrameworkImageIO {
 		return bitmapData;
 	}
 
+	/**
+		Rasterizes a Flash display sprite into a temporary bitmap and imports its pixels.
+	**/
 	public static function fromSprite(sprite:flash.display.Sprite):Image {
-		var bmp = new flash.display.BitmapData(Std.int(sprite.width), Std.int(sprite.height));
-		bmp.draw(sprite);
-		return fromBitmapData(bmp);
+		var bitmapData = new flash.display.BitmapData(Std.int(sprite.width), Std.int(sprite.height));
+		bitmapData.draw(sprite);
+		return fromBitmapData(bitmapData);
 	}
 
+	/**
+		Creates a Flash sprite with the exported bitmap as its child.
+	**/
 	public static function toSprite(image:Image):flash.display.Sprite {
-		final bmp = toBitmapData(image);
-		var s = new flash.display.Sprite();
-		s.addChild(new flash.display.Bitmap(bmp));
-		return s;
+		final bitmapData = toBitmapData(image);
+		var sprite = new flash.display.Sprite();
+		sprite.addChild(new flash.display.Bitmap(bitmapData));
+		return sprite;
 	}
 
+	/**
+		Rasterizes a Flash shape into a temporary bitmap and imports its pixels.
+	**/
 	public static function fromShape(shape:flash.display.Shape):Image {
-		var bmp = new flash.display.BitmapData(Std.int(shape.width), Std.int(shape.height));
-		bmp.draw(shape);
-		return fromBitmapData(bmp);
+		var bitmapData = new flash.display.BitmapData(Std.int(shape.width), Std.int(shape.height));
+		bitmapData.draw(shape);
+		return fromBitmapData(bitmapData);
 	}
+	/**
+		Creates a Flash shape filled by the image’sprite exported bitmap.
+	**/
 	public static function toShape(image:Image):flash.display.Shape {
 		final shape = new flash.display.Shape();
 		shape.graphics.beginBitmapFill(toBitmapData(image));
@@ -85,6 +112,9 @@ class FrameworkImageIO {
 	#end
 
 	#if lime
+	/**
+		Copies pixels from a Lime image into a new raster.
+	**/
 	public static function fromLimeImage(limeImage:lime.graphics.Image):Image {
 		var image = new Image(limeImage.width, limeImage.height);
 		for (x in 0...image.width) {
@@ -95,6 +125,9 @@ class FrameworkImageIO {
 		return image;
 	}
 
+	/**
+		Creates a Lime image and copies the current pixel values.
+	**/
 	public static function toLimeImage(image:Image):lime.graphics.Image {
 		var limeImage = new lime.graphics.Image(image.width, image.height);
 		for (x in 0...image.width) {
@@ -107,6 +140,9 @@ class FrameworkImageIO {
 	#end
 
 	#if kha
+	/**
+		Copies pixel values read through Kha’sprite image coordinate accessor.
+	**/
 	public static function fromKhaImage(khaImage:kha.Image):Image {
 		var image = new Image(khaImage.width, khaImage.height);
 		for (x in 0...image.width) {
@@ -119,6 +155,9 @@ class FrameworkImageIO {
 	#end
 
 	#if heaps
+	/**
+		Copies Heaps pixels from an ARGB raster. Raises InvalidHeapsPixelFormat for other layouts unless quiet mode is enabled.
+	**/
 	public static function fromHeapsPixels(pixels:hxd.Pixels):Image {
 		var image = new Image(pixels.width, pixels.height);
 		switch pixels.format {
@@ -136,6 +175,9 @@ class FrameworkImageIO {
 		return image;
 	}
 
+	/**
+		Allocates a Heaps ARGB pixel buffer and copies the full Vision image into it.
+	**/
 	public static function toHeapsPixels(image:Image):hxd.Pixels {
 		var pixels = hxd.Pixels.alloc(image.width, image.height, ARGB);
 		for (x in 0...image.width) {
@@ -147,6 +189,9 @@ class FrameworkImageIO {
 	}
 	#end
 	#if js
+	/**
+		Reads a Canvas 2D raster into a new image. Zero-sized canvases return an empty raster.
+	**/
 	public static function fromJsCanvas(canvas:js.html.CanvasElement):Image {
 		final image = new Image(canvas.width, canvas.height);
 		if (canvas.width == 0 || canvas.height == 0)
@@ -156,6 +201,9 @@ class FrameworkImageIO {
 		return image;
 	}
 
+	/**
+		Converts Canvas 2D ImageData from RGBA channel order and writes in-bounds pixels into the destination image. The caller supplies compatible dimensions.
+	**/
 	public static function copyCanvasPixels(image:Image, data:js.html.ImageData):Void {
 		final pixels = data.data;
 		for (y in 0...data.height)
@@ -165,6 +213,9 @@ class FrameworkImageIO {
 			}
 	}
 
+	/**
+		Creates a Canvas 2D surface and draws the source image into it.
+	**/
 	public static function toJsCanvas(image:Image):js.html.CanvasElement {
 		final canvas = js.Browser.document.createCanvasElement();
 		canvas.width = image.width;
@@ -175,6 +226,9 @@ class FrameworkImageIO {
 		return canvas;
 	}
 
+	/**
+		Draws a loaded HTML image into a temporary canvas and imports the rendered raster.
+	**/
 	public static function fromJsImage(image:js.html.ImageElement):Image {
 		var canvas = js.Browser.document.createCanvasElement();
 		canvas.width = image.width;
@@ -183,6 +237,9 @@ class FrameworkImageIO {
  		return fromJsCanvas(canvas);
 	}
 
+	/**
+		Creates an HTML image element with a data URL rendered from the source pixels.
+	**/
 	public static function toJsImage(image:Image):js.html.ImageElement {
 		var canvas = image.toJsCanvas();
 		var htmlImage = js.Browser.document.createImageElement();
@@ -191,6 +248,9 @@ class FrameworkImageIO {
 	}
 	#end
 	#if (haxeui_core && (haxeui_flixel || haxeui_openfl || haxeui_heaps || haxeui_html5))
+	/**
+		Imports the HaxeUI component’sprite resource using its compiled backend adapter.
+	**/
 	public static function fromHaxeUIImage(image:haxe.ui.components.Image):Image {
 		#if haxeui_flixel
 			return fromFlxSprite(image.resource);
@@ -203,22 +263,28 @@ class FrameworkImageIO {
 		#end
 	}
 
+	/**
+		Creates a sized HaxeUI component and populates it with an exported backend resource.
+	**/
 	public static function toHaxeUIImage(image:Image):haxe.ui.components.Image {
-		var huiImage = new haxe.ui.components.Image();
-		huiImage.width = image.width;
-		huiImage.height = image.height;
+		var component = new haxe.ui.components.Image();
+		component.width = image.width;
+		component.height = image.height;
 		#if haxeui_flixel
-			huiImage.resource = toFlxSprite(image);
+			component.resource = toFlxSprite(image);
 		#elseif haxeui_openfl
-			huiImage.resource = toBitmapData(image);
+			component.resource = toBitmapData(image);
 		#elseif haxeui_heaps
-			huiImage.resource = toHeapsPixels(image);
+			component.resource = toHeapsPixels(image);
 		#else
-			huiImage.resource = toJsImage(image);
+			component.resource = toJsImage(image);
 		#end
-		return huiImage;
+		return component;
 	}
 
+	/**
+		Imports the underlying HaxeUI resource using its compiled backend adapter.
+	**/
 	public static function fromHaxeUIImageData(image:haxe.ui.backend.ImageData):Image {
 		#if haxeui_flixel
 			return fromFlxSprite(image);
@@ -231,6 +297,9 @@ class FrameworkImageIO {
 		#end
 	}
 
+	/**
+		Exports the raster as the image data type required by the active HaxeUI backend.
+	**/
 	public static function toHaxeUIImageData(image:Image):haxe.ui.backend.ImageData {
 		#if haxeui_flixel
 			return toFlxSprite(image);

@@ -22,12 +22,18 @@ import sys.io.File;
 
 using vision.tools.ImageTools;
 
+/**
+	Image extension methods, neighborhood sampling and file or byte conversion.
+**/
 @:access(vision.tools.ImageTools)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ImageToolsTest extends utest.Test {
 	static var tempFileCounter:Int = 0;
 
+	/**
+		Builds a raster with distinguishable neighbor values.
+	**/
 	function labeledImage():Image {
 		var image = new Image(3, 3, 0x00000000);
 		var colors = [
@@ -43,11 +49,17 @@ class ImageToolsTest extends utest.Test {
 		return image;
 	}
 
+	/**
+		Collects iterator samples into an array for order checks.
+	**/
 	function neighborValues(iterator:Iterator<Color>):Array<Color> {
 		return [for (value in iterator) value];
 	}
 
 	#if sys
+	/**
+		Supplies a temporary path and cleans it up after the test action.
+	**/
 	function withTempVisionPath(prefix:String, run:String->Void):Void {
 		var tempRoot = Sys.getEnv("TEMP");
 		if (tempRoot == null || tempRoot == "") {

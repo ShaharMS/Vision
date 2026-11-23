@@ -6,14 +6,23 @@ import vision.ds.Line2D;
 import vision.ds.Point2D;
 import vision.ds.Ray2D;
 
+/**
+	Segment construction, geometry, intersections and ray conversion.
+**/
 @:access(vision.ds.Line2D)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class Line2DTest extends utest.Test {
+	/**
+		Creates the finite segment used by the geometry assertions.
+	**/
 	function createLine():Line2D {
 		return new Line2D(new Point2D(0, 0), new Point2D(4, 0));
 	}
 
+	/**
+		Compares the actual coordinates against expected positions.
+	**/
 	function assertPoint(expectedX:Float, expectedY:Float, actual:Point2D):Void {
 		ApproxAssertions.equalsFloat(expectedX, actual.x);
 		ApproxAssertions.equalsFloat(expectedY, actual.y);

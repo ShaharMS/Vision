@@ -1,5 +1,8 @@
 package vision.ds.specifics;
 
+/**
+	Named odd window widths in pixels for Gaussian filtering. The sigma sets the shape of the weights, and the window size limits their support.
+**/
 enum abstract GaussianKernelSize(Int) from Int to Int {
 	/**No blurring**/
 	var X1 = 1;

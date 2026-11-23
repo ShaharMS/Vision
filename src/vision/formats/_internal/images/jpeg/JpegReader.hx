@@ -5,6 +5,9 @@ import vision.ds.Color;
 import vision.ds.Image;
 import vision.exceptions.ImageLoadingFailed;
 
+/**
+	One JPEG color component with its sampling factors, entropy tables and reconstructed samples.
+**/
 private class Component {
 	public final id:Int;
 	public final horizontal:Int;
@@ -20,6 +23,9 @@ private class Component {
 	public var blocks:Bytes;
 	public final successive = [for (_ in 0...64) -1];
 
+	/**
+		Stores the component identifier, sampling factors and quantization table index.
+	**/
 	public function new(id:Int, horizontal:Int, vertical:Int, quantization:Int) {
 		this.id = id;
 		this.horizontal = horizontal;
@@ -28,12 +34,16 @@ private class Component {
 	}
 }
 
+/**
+	Canonical lookup data for prefix-coded JPEG entropy symbols.
+**/
 private class HuffmanTable {
 	final first:Array<Int> = [];
 	final limit:Array<Int> = [];
 	final offsets:Array<Int> = [];
 	final symbols:Array<Int>;
 
+	/** Builds canonical code ranges and symbol offsets from counts ordered by bit length. **/
 	public function new(counts:Array<Int>, symbols:Array<Int>) {
 		this.symbols = symbols;
 		var code = 0;
@@ -49,6 +59,7 @@ private class HuffmanTable {
 		}
 	}
 
+	/** Reads bits until the accumulated code matches a symbol range. **/
 	public function read(reader:JpegReader):Int {
 		var code = 0;
 		for (i in 0...16) {
@@ -59,7 +70,15 @@ private class HuffmanTable {
 	}
 }
 
-/** Decodes 8-bit sequential and progressive Huffman-coded grayscale, RGB, YCbCr, CMYK, and YCCK JPEGs. **/
+/**
+	Decodes 8-bit sequential and progressive JPEG streams. JPEG represents
+	each 8 × 8 pixel block as weights of cosine patterns. The reader decodes
+	Huffman symbols to recover those weights, rescales them by the quantization
+	table, and applies the inverse cosine transform to reconstruct the pixels.
+	Progressive streams supply different coefficient bands and refinement bits
+	across multiple scans. Color components are sampled at their stored resolutions
+	and converted into an opaque RGB raster.
+**/
 @:noCompletion
 class JpegReader {
 	static final zigzag = [
@@ -91,11 +110,13 @@ class JpegReader {
 	var progressive = false;
 	var eobRun = 0;
 
+	/** Stores the byte stream and initializes the segment limit. **/
 	public function new(bytes:Bytes) {
 		this.bytes = bytes;
 		end = bytes.length;
 	}
 
+	/** Decodes the marker stream, reconstructs completed components, and returns the converted image. **/
 	public function read():Image {
 		if (word() != 0xffd8) throw invalid("Missing JPEG start marker.");
 		while (true) {
@@ -131,6 +152,9 @@ class JpegReader {
 		return toImage();
 	}
 
+	/**
+		Reads the dimensions and sampling factors, then allocates component samples and progressive coefficient storage when required.
+	**/
 	function readFrame(isProgressive:Bool):Void {
 		if (components.length != 0 || byte() != 8) throw invalid("Expected one 8-bit JPEG frame.");
 		progressive = isProgressive;
@@ -165,6 +189,9 @@ class JpegReader {
 		}
 	}
 
+	/**
+		Builds the canonical entropy tables from counts by code length and their associated symbols.
+	**/
 	function readHuffman():Void {
 		while (position < end) {
 			final table = byte();
@@ -177,6 +204,9 @@ class JpegReader {
 		}
 	}
 
+	/**
+		Loads coefficient scale factors from zigzag order into natural 8 × 8 indexing.
+	**/
 	function readQuantization():Void {
 		while (position < end) {
 			final table = byte();
@@ -191,6 +221,9 @@ class JpegReader {
 		}
 	}
 
+	/**
+		Selects scan components and entropy tables, decodes their blocks and handles restart boundaries.
+	**/
 	function readScan(segmentEnd:Int):Void {
 		final count = byte();
 		if (count == 0 || count > components.length) throw invalid("Invalid JPEG scan component count.");
@@ -258,6 +291,9 @@ class JpegReader {
 		if (start == 0) for (component in scan) component.decoded = true;
 	}
 
+	/**
+		Decodes a sequential block. The first coefficient is a difference from the previous block, and repeated zeros in later coefficients are run-length coded.
+	**/
 	function readBlock(component:Component, x:Int, y:Int):Void {
 		for (i in 0...64) coefficients[i] = 0;
 		final table = quantization[component.quantization];
@@ -281,6 +317,9 @@ class JpegReader {
 		reconstruct(component, x, y);
 	}
 
+	/**
+		Updates one coefficient band or refines existing coefficient magnitudes in the current progressive scan.
+	**/
 	function readProgressive(component:Component, x:Int, y:Int, start:Int, stop:Int, high:Int, low:Int):Void {
 		final blocks = component.blocks;
 		final offset = (y * (component.width >> 3) + x) * 256;
@@ -349,11 +388,17 @@ class JpegReader {
 		}
 	}
 
+	/**
+		Consumes one refinement bit and adjusts the magnitude of an existing nonzero coefficient.
+	**/
 	inline function refine(blocks:Bytes, address:Int, value:Int, bitValue:Int):Void {
 		if (bit() != 0 && (Std.int(Math.abs(value)) & bitValue) == 0)
 			blocks.setInt32(address, value + (value < 0 ? -bitValue : bitValue));
 	}
 
+	/**
+		Rescales and reconstructs all accumulated progressive blocks for one component.
+	**/
 	function finishComponent(component:Component):Void {
 		final table = quantization[component.quantization];
 		final columns = component.width >> 3;
@@ -366,6 +411,9 @@ class JpegReader {
 		component.blocks = null;
 	}
 
+	/**
+		Uses two one-dimensional inverse cosine passes to convert frequency weights to samples, then restores the 128-level offset and clamps to bytes.
+	**/
 	function reconstruct(component:Component, x:Int, y:Int):Void {
 		final stride = component.width;
 		final start = y * 8 * stride + x * 8;
@@ -383,6 +431,9 @@ class JpegReader {
 			}
 	}
 
+	/**
+		Combines decoded planes and converts grayscale, RGB, YCbCr, CMYK or Adobe YCCK into opaque image pixels.
+	**/
 	function toImage():Image {
 		final image = new Image(width, height);
 		final rgb = adobeTransform == 0 || (components.length == 3 && components[0].id == 82 && components[1].id == 71 && components[2].id == 66);
@@ -405,6 +456,9 @@ class JpegReader {
 		return image;
 	}
 
+	/**
+		Interprets the four components according to the Adobe transform marker, including inverted ink conventions.
+	**/
 	function fourComponentColor(first:Int, second:Int, third:Int, black:Int):Color {
 		if (adobeTransform == 2) {
 			final cmy = ycbcr(first, second, third);
@@ -414,25 +468,40 @@ class JpegReader {
 		return multiplyInk(255 - first, 255 - second, 255 - third, 255 - black);
 	}
 
+	/**
+		Combines each normalized inverted ink channel with the inverted black value to produce RGB.
+	**/
 	static inline function multiplyInk(red:Int, green:Int, blue:Int, black:Int):Color {
 		return Color.fromRGBA(Math.round(red * black / 255), Math.round(green * black / 255), Math.round(blue * black / 255));
 	}
 
+	/**
+		Centers the chroma channels at zero and combines them with luma to reconstruct RGB.
+	**/
 	static inline function ycbcr(y:Int, blue:Int, red:Int):Color {
-		final cb = blue - 128;
-		final cr = red - 128;
-		return Color.fromRGBA(clamp(y + 1.402 * cr), clamp(y - 0.344136 * cb - 0.714136 * cr), clamp(y + 1.772 * cb));
+		final blueChromaOffset = blue - 128;
+		final redChromaOffset = red - 128;
+		return Color.fromRGBA(clamp(y + 1.402 * redChromaOffset), clamp(y - 0.344136 * blueChromaOffset - 0.714136 * redChromaOffset), clamp(y + 1.772 * blueChromaOffset));
 	}
 
+	/**
+		Maps full-resolution coordinates to the component’s sampling grid and reads the nearest stored sample.
+	**/
 	inline function sample(component:Component, x:Int, y:Int):Int {
 		return component.samples.get(Std.int(y * component.vertical / maxVertical) * component.width + Std.int(x * component.horizontal / maxHorizontal));
 	}
 
+	/**
+		Finds a frame component by its encoded identifier.
+	**/
 	function find(id:Int):Null<Component> {
 		for (component in components) if (component.id == id) return component;
 		return null;
 	}
 
+	/**
+		Finds the next marker prefix and returns the marker code.
+	**/
 	function nextMarker():Int {
 		if (byte() != 255) throw invalid("Expected a JPEG marker.");
 		var marker = byte();
@@ -440,13 +509,22 @@ class JpegReader {
 		return marker;
 	}
 
+	/**
+		Reads a big-endian 16-bit value from consecutive marker bytes.
+	**/
 	inline function word():Int return (byte() << 8) | byte();
 
+	/**
+		Reads the next byte within the current segment boundary.
+	**/
 	function byte():Int {
 		if (position >= end) throw invalid("Truncated JPEG data.");
 		return bytes.get(position++);
 	}
 
+	/**
+		Reads one entropy bit, handling escaped marker-prefix bytes.
+	**/
 	public function bit():Int {
 		if (bits == 0) {
 			entropy = byte();
@@ -456,19 +534,31 @@ class JpegReader {
 		return (entropy >> --bits) & 1;
 	}
 
+	/**
+		Reads a magnitude and converts the lower half of its encoded range to negative JPEG coefficients.
+	**/
 	function signed(size:Int):Int {
 		if (size == 0) return 0;
 		final value = unsigned(size);
 		return value < 1 << (size - 1) ? value - (1 << size) + 1 : value;
 	}
 
+	/**
+		Reads the supplied number of entropy bits as an unsigned value.
+	**/
 	function unsigned(size:Int):Int {
 		var value = 0;
 		for (_ in 0...size) value = (value << 1) | bit();
 		return value;
 	}
 
+	/**
+		Rounds a channel and limits it to eight-bit bounds.
+	**/
 	static inline function clamp(value:Float):Int return value <= 0 ? 0 : value >= 255 ? 255 : Math.round(value);
 
+	/**
+		Creates the JPEG decoding error for malformed or unsupported data.
+	**/
 	public static function invalid(reason:String):ImageLoadingFailed return new ImageLoadingFailed(JPEG, reason);
 }

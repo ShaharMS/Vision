@@ -5,6 +5,9 @@ import utest.Assert;
 import vision.formats.ImageIO;
 import vision.formats.from.From;
 
+/**
+	Stable ImageIO import accessors and basic delegation.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class FromTest extends utest.Test {

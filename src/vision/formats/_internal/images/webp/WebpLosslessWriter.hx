@@ -4,9 +4,17 @@ import haxe.io.Bytes;
 import vision.ds.Image;
 import vision.formats._internal.images.webp.WebpBits.WebpBitWriter;
 
-/** Writes VP8L literals with canonical prefix codes and constant-channel trees. **/
+/**
+	Encodes VP8L pixels as literal channel values. A channel that is constant
+	throughout the image uses a single-symbol tree and takes no bits per pixel.
+	Other channels use canonical eight-bit codes for the full byte alphabet.
+	This encoder writes literals and does not search for backward references.
+**/
 @:noCompletion
 class WebpLosslessWriter {
+	/**
+		Writes a VP8L header, the per-channel prefix trees, and the pixel literals.
+	**/
 	public static function write(image:Image):Bytes {
 		final source = image.exportToBytes();
 		final channels = [2, 1, 3, 0]; // green, red, blue, alpha
@@ -43,6 +51,9 @@ class WebpLosslessWriter {
 		return bits.finish();
 	}
 
+	/**
+		Writes a simple prefix tree whose sole symbol is the supplied channel value.
+	**/
 	static function writeConstant(bits:WebpBitWriter, symbol:Int):Void {
 		bits.write(1, 1); // simple tree
 		bits.write(0, 1); // one symbol
@@ -50,6 +61,9 @@ class WebpLosslessWriter {
 		bits.write(symbol, symbol <= 1 ? 1 : 8);
 	}
 
+	/**
+		Writes a tree description for 256 symbols of length eight using a single repeating code-length symbol.
+	**/
 	static function writeByteTree(bits:WebpBitWriter):Void {
 		bits.write(0, 1); // normal tree
 		bits.write(8, 4); // twelve code-length entries, ending with symbol 8
@@ -61,6 +75,9 @@ class WebpLosslessWriter {
 		// The single code-length symbol is 8, so the 256 lengths take no additional bits.
 	}
 
+	/**
+		Reverses the bits in one byte so canonical codes are emitted in the proper order by the low-bit-first writer.
+	**/
 	static inline function reverseByte(value:Int):Int {
 		value = ((value & 0x55) << 1) | ((value >>> 1) & 0x55);
 		value = ((value & 0x33) << 2) | ((value >>> 2) & 0x33);

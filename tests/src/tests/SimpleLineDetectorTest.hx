@@ -10,10 +10,16 @@ import vision.ds.Int16Point2D;
 import vision.ds.Line2D;
 import vision.ds.Point2D;
 
+/**
+	Seed tracing, coverage scoring and postprocessing of line segments.
+**/
 @:access(vision.algorithms.SimpleLineDetector)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class SimpleLineDetectorTest extends utest.Test {
+	/**
+		Compares the segment endpoints with the expected horizontal extent.
+	**/
 	function assertHorizontalLine(line:Line2D, expectedMinX:Float, expectedMaxX:Float, expectedY:Float):Void {
 		var minX = Math.min(line.start.x, line.end.x);
 		var maxX = Math.max(line.start.x, line.end.x);
@@ -23,6 +29,9 @@ class SimpleLineDetectorTest extends utest.Test {
 		ApproxAssertions.equalsFloat(expectedY, line.end.y);
 	}
 
+	/**
+		Compares the segment endpoints with the expected vertical extent.
+	**/
 	function assertVerticalLine(line:Line2D, expectedX:Float, expectedMinY:Float, expectedMaxY:Float):Void {
 		var minY = Math.min(line.start.y, line.end.y);
 		var maxY = Math.max(line.start.y, line.end.y);

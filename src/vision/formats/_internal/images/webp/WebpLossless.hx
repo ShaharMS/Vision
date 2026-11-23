@@ -5,6 +5,9 @@ import vision.ds.Image;
 import vision.ds.Color;
 import vision.exceptions.ImageLoadingFailed;
 
+/**
+	A reversible VP8L image transform and the dimensions and auxiliary values needed to undo it.
+**/
 private typedef Transform = {
 	final kind:Int;
 	final width:Int;
@@ -12,7 +15,13 @@ private typedef Transform = {
 	final pixels:Null<Vector<Int>>;
 }
 
-/** Decodes the VP8L bitstream in a still lossless WebP. **/
+/**
+	Decodes VP8L into packed ARGB pixels. Canonical prefix trees decode channel
+	literals, backward copies, and references to a cache of recently used colors.
+	Optional per-tile tables change which trees apply. After decoding the pixel
+	stream, inverse transforms restore prediction, channels, palette packing,
+	or subtract-green differences in reverse encoding order.
+**/
 @:noCompletion
 class WebpLossless {
 	static final distanceMap = [
@@ -28,10 +37,16 @@ class WebpLossless {
 	final bits:WebpBits;
 	var remainingPixels = 32000000;
 
+	/**
+		Associates a bounded VP8L bit reader with a fresh decoding state.
+	**/
 	public function new(bits:WebpBits) {
 		this.bits = bits;
 	}
 
+	/**
+		Reads the lossless frame header, decodes the raster and returns an Image.
+	**/
 	public function read():Image {
 		if (bits.read(8) != 0x2f) throw invalid("Invalid VP8L signature.");
 		final width = bits.read(14) + 1;
@@ -45,6 +60,9 @@ class WebpLossless {
 		return image;
 	}
 
+	/**
+		Reads transforms and the entropy-coded raster, then undoes the transforms in reverse order.
+	**/
 	@:allow(vision.formats._internal.images.webp.WebpLossy)
 	function readBody(width:Int, height:Int):Vector<Int> {
 		var encodedWidth = width;
@@ -100,6 +118,9 @@ class WebpLossless {
 		return pixels;
 	}
 
+	/**
+		Decodes literals, overlapping backward copies and color-cache references. Top-level rasters can select entropy groups from a separate tile image.
+	**/
 	function readPixels(width:Int, height:Int, top:Bool):Vector<Int> {
 		final count = width * height;
 		if (count > remainingPixels) throw invalid("VP8L image exceeds the decoded pixel budget.");
@@ -166,12 +187,18 @@ class WebpLossless {
 		return result;
 	}
 
+	/**
+		Expands a compact length or distance prefix and reads any additional low bits required by the prefix.
+	**/
 	function expand(code:Int):Int {
 		if (code < 4) return code + 1;
 		final extra = (code - 2) >> 1;
 		return ((2 + (code & 1)) << extra) + bits.read(extra) + 1;
 	}
 
+	/**
+		Adds decoded residuals to predictions from already reconstructed neighbors. Each tile selects its predictor.
+	**/
 	static function undoPrediction(pixels:Vector<Int>, transform:Transform, height:Int):Void {
 		final width = transform.width;
 		final stride = tiles(width, transform.bits);
@@ -186,6 +213,9 @@ class WebpLossless {
 			}
 	}
 
+	/**
+		Computes the requested lossless prediction from the neighboring pixel values.
+	**/
 	static function predict(mode:Int, left:Int, top:Int, corner:Int, right:Int):Int {
 		return switch mode {
 			case 0: 0xff000000;
@@ -203,20 +233,20 @@ class WebpLossless {
 				var toLeft = 0.0, toTop = 0.0;
 				for (channel in 0...4) {
 					final shift = channel * 8;
-					final c = (corner >>> shift) & 255;
-					toLeft += Math.abs(((top >>> shift) & 255) - c);
-					toTop += Math.abs(((left >>> shift) & 255) - c);
+					final cornerChannel = (corner >>> shift) & 255;
+					toLeft += Math.abs(((top >>> shift) & 255) - cornerChannel);
+					toTop += Math.abs(((left >>> shift) & 255) - cornerChannel);
 				}
 				toLeft < toTop ? left : top;
 			case 12, 13:
 				var result = 0;
 				for (channel in 0...4) {
 					final shift = channel * 8;
-					final l = (left >>> shift) & 255;
-					final t = (top >>> shift) & 255;
-					final c = (corner >>> shift) & 255;
-					final mean = (l + t) >> 1;
-					final value = mode == 12 ? l + t - c : mean + Std.int((mean - c) / 2);
+					final leftChannel = (left >>> shift) & 255;
+					final topChannel = (top >>> shift) & 255;
+					final cornerChannel = (corner >>> shift) & 255;
+					final mean = (leftChannel + topChannel) >> 1;
+					final value = mode == 12 ? leftChannel + topChannel - cornerChannel : mean + Std.int((mean - cornerChannel) / 2);
 					result |= (value < 0 ? 0 : value > 255 ? 255 : value) << shift;
 				}
 				result;
@@ -224,6 +254,9 @@ class WebpLossless {
 		}
 	}
 
+	/**
+		Reverses the tile’s color transform by restoring the channel contributions encoded as signed multipliers.
+	**/
 	static function undoColor(pixels:Vector<Int>, transform:Transform, height:Int):Void {
 		final width = transform.width;
 		final stride = tiles(width, transform.bits);
@@ -240,21 +273,39 @@ class WebpLossless {
 			}
 	}
 
+	/**
+		Maps a packed pixel to a color-cache slot with the VP8L multiplicative hash.
+	**/
 	static inline function hash(pixel:Int, bits:Int):Int {
 		final value:haxe.Int32 = pixel;
 		return (value * 0x1e35a7bd) >>> (32 - bits);
 	}
 
+	/**
+		Returns how many tiles of size two to the given power cover an extent.
+	**/
 	static inline function tiles(size:Int, bits:Int):Int return (size + (1 << bits) - 1) >> bits;
 
+	/**
+		Interprets the low eight bits as a signed two’s complement value.
+	**/
 	static inline function signedByte(value:Int):Int return ((value & 255) ^ 128) - 128;
 
+	/**
+		Averages each packed byte independently without carries between channels.
+	**/
 	static inline function average(a:Int, b:Int):Int return (a & b) + (((a ^ b) >>> 1) & 0x7f7f7f7f);
 
+	/**
+		Adds packed channels independently modulo 256.
+	**/
 	static inline function add(a:Int, b:Int):Int {
 		return (((a & 0x00ff00ff) + (b & 0x00ff00ff)) & 0x00ff00ff)
 			| (((a & 0xff00ff00) + (b & 0xff00ff00)) & 0xff00ff00);
 	}
 
+	/**
+		Creates an error identifying malformed VP8L data.
+	**/
 	static inline function invalid(reason:String):ImageLoadingFailed return new ImageLoadingFailed(WEBP, reason);
 }

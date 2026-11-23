@@ -29,10 +29,20 @@
  */
 package vision.formats._internal.images.jpeg;
 
+/**
+	Encodes a baseline JPEG scan. Pixels are split into 8 × 8 blocks and
+	converted to brightness and chroma, or kept as separate ink components for
+	CMYK input. The forward cosine transform describes each block by frequency.
+	Quantization rounds the weights and creates zeros, and Huffman coding
+	stores the resulting coefficient differences and zero runs.
+**/
 class JpegWriter {
 	var ZigZag: Array<Int>;
 
 	// Static table initialization
+	/**
+		Builds the mapping from natural coefficient order to the JPEG zigzag scan order.
+	**/
 	function initZigZag() {
 		ZigZag = [
 			 0, 1, 5, 6,14,15,27,28,
@@ -51,7 +61,10 @@ class JpegWriter {
 	var fdtbl_Y: Array<Float>;    // = new Array(64);
 	var fdtbl_UV: Array<Float>;   // = new Array(64);
 
-	function initQuantTables(sf: Int) {
+	/**
+		Scales the base quantization tables by the quality factor and prepares matching transform scales.
+	**/
+	function initQuantTables(qualityScale: Int) {
 		var YQT: Array<Int> = [
 			16, 11, 10, 16, 24, 40, 51, 61,
 			12, 12, 14, 19, 26, 58, 60, 55,
@@ -63,10 +76,10 @@ class JpegWriter {
 			72, 92, 95, 98,112,100,103, 99
 		];
 		for (i in 0...64) {
-			var t: Int = Math.floor( (YQT[i] * sf + 50) / 100 );
-			if( t < 1 ) t = 1;
-			else if( t > 255 ) t = 255;
-			YTable[ ZigZag[i] ] = t;
+			var scaledLumaWeight: Int = Math.floor( (YQT[i] * qualityScale + 50) / 100 );
+			if( scaledLumaWeight < 1 ) scaledLumaWeight = 1;
+			else if( scaledLumaWeight > 255 ) scaledLumaWeight = 255;
+			YTable[ ZigZag[i] ] = scaledLumaWeight;
 		}
 		var UVQT: Array<Int> = [
 			17, 18, 24, 47, 99, 99, 99, 99,
@@ -79,10 +92,10 @@ class JpegWriter {
 			99, 99, 99, 99, 99, 99, 99, 99
 		];
 		for( j in 0...64 ) {
-			var u: Int = Math.floor( (UVQT[j] * sf + 50) / 100 );
-			if( u < 1 ) u = 1;
-			else if( u > 255 ) u = 255;
-			UVTable[ ZigZag[j] ] = u;
+			var scaledChromaWeight: Int = Math.floor( (UVQT[j] * qualityScale + 50) / 100 );
+			if( scaledChromaWeight < 1 ) scaledChromaWeight = 1;
+			else if( scaledChromaWeight > 255 ) scaledChromaWeight = 255;
+			UVTable[ ZigZag[j] ] = scaledChromaWeight;
 		}
 		var aasf: Array<Float> = [
 			1.0, 1.387039845, 1.306562965, 1.175875602,
@@ -103,6 +116,9 @@ class JpegWriter {
 	var std_ac_luminance_nrcodes: Array<Int>;
 	var std_ac_luminance_values: haxe.io.Bytes;
 
+	/**
+		Loads the standard luminance code lengths and values.
+	**/
 	function initLuminance() {
 		std_dc_luminance_nrcodes = [0,0,1,5,1,1,1,1,1,1,0,0,0,0,0,0,0];
 		std_dc_luminance_values = strIntsToBytes( '0,1,2,3,4,5,6,7,8,9,10,11' );
@@ -132,23 +148,26 @@ class JpegWriter {
 		);
 	}
 
-	function strIntsToBytes( s: String ) {
-		var len = s.length;
-		var b = new haxe.io.BytesBuffer();
-		var val = 0;
-		var i = 0;
-		for( j in 0...len ) {
-			if( s.charAt( j ) == ',' ) {
-				val = Std.parseInt( s.substr(i, j - i) );
-				b.addByte( val );
-				i = j + 1;
+	/**
+		Parses a comma-separated list of integer constants into bytes.
+	**/
+	function strIntsToBytes( constants: String ) {
+		var length = constants.length;
+		var buffer = new haxe.io.BytesBuffer();
+		var value = 0;
+		var valueStart = 0;
+		for( characterIndex in 0...length ) {
+			if( constants.charAt( characterIndex ) == ',' ) {
+				value = Std.parseInt( constants.substr(valueStart, characterIndex - valueStart) );
+				buffer.addByte( value );
+				valueStart = characterIndex + 1;
 			}
 		}
-		if( i < len ) {
-			val = Std.parseInt( s.substr(i) );
-			b.addByte( val );
+		if( valueStart < length ) {
+			value = Std.parseInt( constants.substr(valueStart) );
+			buffer.addByte( value );
 		}
-		return b.getBytes();
+		return buffer.getBytes();
 	}
 
 	var std_dc_chrominance_nrcodes: Array<Int>;
@@ -156,6 +175,9 @@ class JpegWriter {
 	var std_ac_chrominance_nrcodes: Array<Int>;
 	var std_ac_chrominance_values: haxe.io.Bytes;
 
+	/**
+		Loads the standard chroma code lengths and values.
+	**/
 	function initChrominance() {
 		std_dc_chrominance_nrcodes = [0,0,3,1,1,1,1,1,1,1,1,1,0,0,0,0,0];
 		std_dc_chrominance_values = strIntsToBytes( '0,1,2,3,4,5,6,7,8,9,10,11' );
@@ -190,6 +212,9 @@ class JpegWriter {
 	var YAC_HT: Map<Int,BitString>;
 	var UVAC_HT: Map<Int,BitString>;
 
+	/**
+		Builds the four luma and chroma AC and DC encoding tables.
+	**/
 	function initHuffmanTbl() {
 		YDC_HT = computeHuffmanTbl(std_dc_luminance_nrcodes, std_dc_luminance_values);
 		UVDC_HT = computeHuffmanTbl(std_dc_chrominance_nrcodes, std_dc_chrominance_values);
@@ -197,6 +222,9 @@ class JpegWriter {
 		UVAC_HT = computeHuffmanTbl(std_ac_chrominance_nrcodes, std_ac_chrominance_values);
 	}
 
+	/**
+		Assigns canonical codes in the supplied order within each bit length.
+	**/
 	function computeHuffmanTbl(nrcodes: Array<Int>, std_table: haxe.io.Bytes): Map<Int,BitString> {
 		var codevalue = 0;
 		var pos_in_table = 0;
@@ -204,8 +232,8 @@ class JpegWriter {
 		for( k in 1...17 ) {
 			var end = nrcodes[k];
 			for( j in 0...end ) {
-				var idx: Int = std_table.get( pos_in_table );
-				HT.set( idx, new BitString( k, codevalue ) );
+				var tableIndex: Int = std_table.get( pos_in_table );
+				HT.set( tableIndex, new BitString( k, codevalue ) );
 				pos_in_table++;
 				codevalue++;
 			}
@@ -217,23 +245,26 @@ class JpegWriter {
 	var bitcode: Map<Int,BitString>;
 	var category: Map<Int,Int>;
 
+	/**
+		Precomputes magnitude categories and the bit patterns for signed coefficient values.
+	**/
 	function initCategoryNumber() {
 		var nrlower = 1;
 		var nrupper = 2;
-		var idx: Int;
+		var tableIndex: Int;
 		for (cat in 1...16) {
 			//Positive numbers
 			for( nr in nrlower...nrupper ) {
-				idx = 32767 + nr;
-				category.set( idx, cat );
-				bitcode.set( idx, new BitString( cat, nr ) );
+				tableIndex = 32767 + nr;
+				category.set( tableIndex, cat );
+				bitcode.set( tableIndex, new BitString( cat, nr ) );
 			}
 			//Negative numbers
 			var nrneg: Int = -(nrupper - 1);
 			while( nrneg <= -nrlower ) {
-				idx = 32767 + nrneg;
-				category.set( idx, cat );
-				bitcode.set( idx, new BitString( cat, nrupper - 1 + nrneg ) );
+				tableIndex = 32767 + nrneg;
+				category.set( tableIndex, cat );
+				bitcode.set( tableIndex, new BitString( cat, nrupper - 1 + nrneg ) );
 				nrneg++;
 			}
 			nrlower <<= 1;
@@ -243,34 +274,40 @@ class JpegWriter {
 
 	// IO functions
 	var byteout: haxe.io.Output;
-	var bytenew: Int;
-	var bytepos: Int;
+	var partialByte: Int;
+	var outputBitIndex: Int;
 
-	function writeBits(bs: BitString) {
-		var value: Int = bs.val;
-		var posval: Int = bs.len - 1;
-		while( posval >= 0 ) {
-			//if (value & uint(1 << posval) ) {
-			if( (value & (1 << posval)) != 0 ) {  //<- CORRECT ?
-				//bytenew |= uint(1 << bytepos);
-				bytenew |= (1 << bytepos);
+	/**
+		Writes the code most significant bit first. Adds a zero after each 0xFF entropy byte to distinguish it from a marker.
+	**/
+	function writeBits(code: BitString) {
+		var value: Int = code.value;
+		var codeBitIndex: Int = code.length - 1;
+		while( codeBitIndex >= 0 ) {
+			//if (value & uint(1 << codeBitIndex) ) {
+			if( (value & (1 << codeBitIndex)) != 0 ) {  //<- CORRECT ?
+				//partialByte |= uint(1 << outputBitIndex);
+				partialByte |= (1 << outputBitIndex);
 			}
-			posval--;
-			bytepos--;
-			if( bytepos < 0 ) {
-				if( bytenew == 0xFF ) {
+			codeBitIndex--;
+			outputBitIndex--;
+			if( outputBitIndex < 0 ) {
+				if( partialByte == 0xFF ) {
 					b(0xFF);
 					b(0);
 				}
 				else {
-					b(bytenew);
+					b(partialByte);
 				}
-				bytepos = 7;
-				bytenew = 0;
+				outputBitIndex = 7;
+				partialByte = 0;
 			}
 		}
 	}
 
+	/**
+		Writes a 16-bit marker or length in big-endian order.
+	**/
 	function writeWord( val: Int ) {
 		b( (val >> 8) & 0xFF );
 		b( val & 0xFF );
@@ -278,115 +315,127 @@ class JpegWriter {
 
 	// DCT & quantization core
 
-	function fDCTQuant(data: Array<Float>, fdtbl: Array<Float>): Array<Float> {
+	/**
+		Transforms a block of 8-by-8 samples into spatial frequencies, first across rows and then down columns.
+		Each pass pairs samples from opposite ends. Their sums feed even frequencies and their differences feed odd frequencies.
+		The intermediate rotations combine those pairs using the cosine factors. The final scales fold quantization into the transform,
+		so rounding the scaled coefficients gives the integers stored in the JPEG scan.
+	**/
+	function fDCTQuant(data: Array<Float>, quantizationScales: Array<Float>): Array<Float> {
 		/* Pass 1:  process rows. */
-		var dataOff = 0;
-		for (i in 0...8) {
-			var tmp0: Float = data[dataOff + 0] + data[dataOff + 7];
-			var tmp7: Float = data[dataOff + 0] - data[dataOff + 7];
-			var tmp1: Float = data[dataOff + 1] + data[dataOff + 6];
-			var tmp6: Float = data[dataOff + 1] - data[dataOff + 6];
-			var tmp2: Float = data[dataOff + 2] + data[dataOff + 5];
-			var tmp5: Float = data[dataOff + 2] - data[dataOff + 5];
-			var tmp3: Float = data[dataOff + 3] + data[dataOff + 4];
-			var tmp4: Float = data[dataOff + 3] - data[dataOff + 4];
+		var axisOffset = 0;
+		for (row in 0...8) {
+			var outerSum: Float = data[axisOffset + 0] + data[axisOffset + 7];
+			var outerDifference: Float = data[axisOffset + 0] - data[axisOffset + 7];
+			var secondPairSum: Float = data[axisOffset + 1] + data[axisOffset + 6];
+			var secondPairDifference: Float = data[axisOffset + 1] - data[axisOffset + 6];
+			var thirdPairSum: Float = data[axisOffset + 2] + data[axisOffset + 5];
+			var thirdPairDifference: Float = data[axisOffset + 2] - data[axisOffset + 5];
+			var innerSum: Float = data[axisOffset + 3] + data[axisOffset + 4];
+			var innerDifference: Float = data[axisOffset + 3] - data[axisOffset + 4];
 
 			/* Even part */
-			var tmp10: Float = tmp0 + tmp3;	/* phase 2 */
-			var tmp13: Float = tmp0 - tmp3;
-			var tmp11: Float = tmp1 + tmp2;
-			var tmp12: Float = tmp1 - tmp2;
+			var outerAndInnerSums: Float = outerSum + innerSum;	/* phase 2 */
+			var outerAndInnerContrast: Float = outerSum - innerSum;
+			var middlePairSums: Float = secondPairSum + thirdPairSum;
+			var middlePairContrast: Float = secondPairSum - thirdPairSum;
 
-			data[dataOff + 0] = tmp10 + tmp11; /* phase 3 */
-			data[dataOff + 4] = tmp10 - tmp11;
+			data[axisOffset + 0] = outerAndInnerSums + middlePairSums; /* phase 3 */
+			data[axisOffset + 4] = outerAndInnerSums - middlePairSums;
 
-			var z1: Float = (tmp12 + tmp13) * 0.707106781; /* c4 */
-			data[dataOff + 2] = tmp13 + z1; /* phase 5 */
-			data[dataOff + 6] = tmp13 - z1;
+			var evenRotation: Float = (middlePairContrast + outerAndInnerContrast) * 0.707106781; /* c4 */
+			data[axisOffset + 2] = outerAndInnerContrast + evenRotation; /* phase 5 */
+			data[axisOffset + 6] = outerAndInnerContrast - evenRotation;
 
 			/* Odd part */
-			tmp10 = tmp4 + tmp5; /* phase 2 */
-			tmp11 = tmp5 + tmp6;
-			tmp12 = tmp6 + tmp7;
+			var innerDifferenceSum = innerDifference + thirdPairDifference; /* phase 2 */
+			var middleDifferenceSum = thirdPairDifference + secondPairDifference;
+			var outerDifferenceSum = secondPairDifference + outerDifference;
 
 			/* The rotator is modified from fig 4-8 to avoid extra negations. */
-			var z5: Float = (tmp10 - tmp12) * 0.382683433; /* c6 */
-			var z2: Float = 0.541196100 * tmp10 + z5; /* c2-c6 */
-			var z4: Float = 1.306562965 * tmp12 + z5; /* c2+c6 */
-			var z3: Float = tmp11 * 0.707106781; /* c4 */
+			var sharedOddRotation: Float = (innerDifferenceSum - outerDifferenceSum) * 0.382683433; /* c6 */
+			var lowOddRotation: Float = 0.541196100 * innerDifferenceSum + sharedOddRotation; /* c2-c6 */
+			var highOddRotation: Float = 1.306562965 * outerDifferenceSum + sharedOddRotation; /* c2+c6 */
+			var middleOddRotation: Float = middleDifferenceSum * 0.707106781; /* c4 */
 
-			var z11: Float = tmp7 + z3;	/* phase 5 */
-			var z13: Float = tmp7 - z3;
+			var outerPlusMiddleRotation: Float = outerDifference + middleOddRotation;	/* phase 5 */
+			var outerMinusMiddleRotation: Float = outerDifference - middleOddRotation;
 
-			data[dataOff + 5] = z13 + z2;	/* phase 6 */
-			data[dataOff + 3] = z13 - z2;
-			data[dataOff + 1] = z11 + z4;
-			data[dataOff + 7] = z11 - z4;
+			data[axisOffset + 5] = outerMinusMiddleRotation + lowOddRotation;	/* phase 6 */
+			data[axisOffset + 3] = outerMinusMiddleRotation - lowOddRotation;
+			data[axisOffset + 1] = outerPlusMiddleRotation + highOddRotation;
+			data[axisOffset + 7] = outerPlusMiddleRotation - highOddRotation;
 
-			dataOff += 8; /* advance pointer to next row */
+			axisOffset += 8; /* advance pointer to next row */
 		}
 
 		/* Pass 2:  process columns. */
-		dataOff = 0;
-		for (j in 0...8) {
-			var tmp0p2: Float = data[dataOff+ 0] + data[dataOff+56];
-			var tmp7p2: Float = data[dataOff+ 0] - data[dataOff+56];
-			var tmp1p2: Float = data[dataOff+ 8] + data[dataOff+48];
-			var tmp6p2: Float = data[dataOff+ 8] - data[dataOff+48];
-			var tmp2p2: Float = data[dataOff+16] + data[dataOff+40];
-			var tmp5p2: Float = data[dataOff+16] - data[dataOff+40];
-			var tmp3p2: Float = data[dataOff+24] + data[dataOff+32];
-			var tmp4p2: Float = data[dataOff+24] - data[dataOff+32];
+		axisOffset = 0;
+		for (column in 0...8) {
+			var outerSum: Float = data[axisOffset+ 0] + data[axisOffset+56];
+			var outerDifference: Float = data[axisOffset+ 0] - data[axisOffset+56];
+			var secondPairSum: Float = data[axisOffset+ 8] + data[axisOffset+48];
+			var secondPairDifference: Float = data[axisOffset+ 8] - data[axisOffset+48];
+			var thirdPairSum: Float = data[axisOffset+16] + data[axisOffset+40];
+			var thirdPairDifference: Float = data[axisOffset+16] - data[axisOffset+40];
+			var innerSum: Float = data[axisOffset+24] + data[axisOffset+32];
+			var innerDifference: Float = data[axisOffset+24] - data[axisOffset+32];
 
 			/* Even part */
-			var tmp10p2: Float = tmp0p2 + tmp3p2;	/* phase 2 */
-			var tmp13p2: Float = tmp0p2 - tmp3p2;
-			var tmp11p2: Float = tmp1p2 + tmp2p2;
-			var tmp12p2: Float = tmp1p2 - tmp2p2;
+			var outerAndInnerSums: Float = outerSum + innerSum;	/* phase 2 */
+			var outerAndInnerContrast: Float = outerSum - innerSum;
+			var middlePairSums: Float = secondPairSum + thirdPairSum;
+			var middlePairContrast: Float = secondPairSum - thirdPairSum;
 
-			data[dataOff+ 0] = tmp10p2 + tmp11p2; /* phase 3 */
-			data[dataOff+32] = tmp10p2 - tmp11p2;
+			data[axisOffset+ 0] = outerAndInnerSums + middlePairSums; /* phase 3 */
+			data[axisOffset+32] = outerAndInnerSums - middlePairSums;
 
-			var z1p2: Float = (tmp12p2 + tmp13p2) * 0.707106781; /* c4 */
-			data[dataOff+16] = tmp13p2 + z1p2; /* phase 5 */
-			data[dataOff+48] = tmp13p2 - z1p2;
+			var evenRotation: Float = (middlePairContrast + outerAndInnerContrast) * 0.707106781; /* c4 */
+			data[axisOffset+16] = outerAndInnerContrast + evenRotation; /* phase 5 */
+			data[axisOffset+48] = outerAndInnerContrast - evenRotation;
 
 			/* Odd part */
-			tmp10p2 = tmp4p2 + tmp5p2; /* phase 2 */
-			tmp11p2 = tmp5p2 + tmp6p2;
-			tmp12p2 = tmp6p2 + tmp7p2;
+			var innerDifferenceSum = innerDifference + thirdPairDifference; /* phase 2 */
+			var middleDifferenceSum = thirdPairDifference + secondPairDifference;
+			var outerDifferenceSum = secondPairDifference + outerDifference;
 
 			/* The rotator is modified from fig 4-8 to avoid extra negations. */
-			var z5p2: Float = (tmp10p2 - tmp12p2) * 0.382683433; /* c6 */
-			var z2p2: Float = 0.541196100 * tmp10p2 + z5p2; /* c2-c6 */
-			var z4p2: Float = 1.306562965 * tmp12p2 + z5p2; /* c2+c6 */
-			var z3p2: Float= tmp11p2 * 0.707106781; /* c4 */
+			var sharedOddRotation: Float = (innerDifferenceSum - outerDifferenceSum) * 0.382683433; /* c6 */
+			var lowOddRotation: Float = 0.541196100 * innerDifferenceSum + sharedOddRotation; /* c2-c6 */
+			var highOddRotation: Float = 1.306562965 * outerDifferenceSum + sharedOddRotation; /* c2+c6 */
+			var middleOddRotation: Float= middleDifferenceSum * 0.707106781; /* c4 */
 
-			var z11p2: Float = tmp7p2 + z3p2;	/* phase 5 */
-			var z13p2: Float = tmp7p2 - z3p2;
+			var outerPlusMiddleRotation: Float = outerDifference + middleOddRotation;	/* phase 5 */
+			var outerMinusMiddleRotation: Float = outerDifference - middleOddRotation;
 
-			data[dataOff+40] = z13p2 + z2p2; /* phase 6 */
-			data[dataOff+24] = z13p2 - z2p2;
-			data[dataOff+ 8] = z11p2 + z4p2;
-			data[dataOff+56] = z11p2 - z4p2;
+			data[axisOffset+40] = outerMinusMiddleRotation + lowOddRotation; /* phase 6 */
+			data[axisOffset+24] = outerMinusMiddleRotation - lowOddRotation;
+			data[axisOffset+ 8] = outerPlusMiddleRotation + highOddRotation;
+			data[axisOffset+56] = outerPlusMiddleRotation - highOddRotation;
 
-			dataOff++; /* advance pointer to next column */
+			axisOffset++; /* advance pointer to next column */
 		}
 
 		// Quantize/descale the coefficients
-		for (k in 0...64) {
+		for (coefficientIndex in 0...64) {
 			// Apply the quantization and scaling factor & Round to nearest integer
-			data[k] = Math.round(data[k] * fdtbl[k]);
+			data[coefficientIndex] = Math.round(data[coefficientIndex] * quantizationScales[coefficientIndex]);
 		}
 		return data;
 	}
 
 	// Chunk writing
 
+	/**
+		Writes one byte to the output stream.
+	**/
 	inline function b(v) {
 		byteout.writeByte(v);
 	}
 
+	/**
+		Writes the JFIF application segment for the three-component scan.
+	**/
 	function writeAPP0() {
 		b(0xFF); b(0xE0);  //<- marker 0xFFE0
 		b(0); b(16);  //<- length
@@ -403,6 +452,9 @@ class JpegWriter {
 		b(0);  // thumbnwidth
 		b(0);  // thumbnheight
 	}
+	/**
+		Writes the luminance and chroma quantization tables.
+	**/
 	function writeDQT() {
 		b(0xFF); b(0xDB);  //<- marker 0xFFDB
 		b(0); b(132);   //<- length
@@ -413,6 +465,9 @@ class JpegWriter {
 		for( j in 0...64 )
 			b(UVTable[j]);
 	}
+	/**
+		Writes the baseline frame header with image dimensions and component sampling metadata.
+	**/
 	function writeSOF0(width:Int, height:Int, components:Array<Int>, cmyk:Bool) {
 		writeWord(0xffc0);
 		writeWord(8 + components.length * 3);
@@ -427,6 +482,9 @@ class JpegWriter {
 		}
 	}
 
+	/**
+		Writes the Huffman table definitions used by the scan.
+	**/
 	function writeDHT() {
 		b(0xFF); b(0xC4);  //<- marker 0xFFC4
 		b(0x01); b(0xA2);   //<- length
@@ -451,6 +509,9 @@ class JpegWriter {
 		byteout.write(std_ac_chrominance_values);
 	}
 
+	/**
+		Writes the scan header and selects each component’s entropy tables.
+	**/
 	function writeSOS(components:Array<Int>, cmyk:Bool) {
 		writeWord(0xffda);
 		writeWord(6 + components.length * 2);
@@ -464,6 +525,9 @@ class JpegWriter {
 		b(0);
 	}
 
+	/**
+		Writes the Adobe application marker describing CMYK component interpretation.
+	**/
 	function writeAdobe() {
 		writeWord(0xffee);
 		writeWord(14);
@@ -478,55 +542,58 @@ class JpegWriter {
 	// Core processing
 	var DU: Array<Float>;  //<- initialized in function new JPEGEncoder()
 
+	/**
+		Transforms and quantizes a block. Encodes its DC difference and the run lengths of zero AC weights in zigzag order. Returns the new DC predictor.
+	**/
 	function processDU(CDU: Array<Float>, fdtbl: Array<Float>, DC: Float, HTDC: Map<Int,BitString>, HTAC: Map<Int,BitString>): Float {
 		var EOB: BitString = HTAC.get( 0x00 );
 		var M16zeroes: BitString = HTAC.get( 0xF0 );
 
-		var DU_DCT: Array<Float> = fDCTQuant(CDU, fdtbl);
+		var quantizedCoefficients: Array<Float> = fDCTQuant(CDU, fdtbl);
 		//ZigZag reorder
 		for (i in 0...64) {
-			DU[ ZigZag[i] ] = DU_DCT[i];
+			DU[ ZigZag[i] ] = quantizedCoefficients[i];
 		}
-		var idx: Int;
-		var Diff = Std.int( DU[0] - DC );
+		var tableIndex: Int;
+		var dcDifference = Std.int( DU[0] - DC );
 		DC = DU[0];
 		//Encode DC
-		if( Diff == 0 ) {
-			writeBits( HTDC.get(0) ); // Diff might be 0
+		if( dcDifference == 0 ) {
+			writeBits( HTDC.get(0) ); // dcDifference might be 0
 		} else {
-			idx = 32767 + Diff;
-			writeBits(HTDC.get( category.get( idx ) ));
-			writeBits( bitcode.get( idx ) );
+			tableIndex = 32767 + dcDifference;
+			writeBits(HTDC.get( category.get( tableIndex ) ));
+			writeBits( bitcode.get( tableIndex ) );
 		}
 
 		//Encode ACs
-		var end0pos = 63;
-		//for (; (end0pos>0)&&(DU[end0pos]==0); end0pos--) {  };
-		while( (end0pos > 0) && ( DU[end0pos] == 0.0 ) ) end0pos--;
+		var lastNonzeroIndex = 63;
+		//for (; (lastNonzeroIndex>0)&&(DU[lastNonzeroIndex]==0); lastNonzeroIndex--) {  };
+		while( (lastNonzeroIndex > 0) && ( DU[lastNonzeroIndex] == 0.0 ) ) lastNonzeroIndex--;
 
-		//end0pos = first element in reverse order !=0
-		if ( end0pos == 0 ) {
+		//lastNonzeroIndex = first element in reverse order !=0
+		if ( lastNonzeroIndex == 0 ) {
 			writeBits(EOB);
 			return DC;
 		}
 		var i = 1;
-		while ( i <= end0pos ) {
-			var startpos = i;
-			//for (; (DU[i]==0) && (i<=end0pos); i++) {  };  <- it's a 'while' loop
-			while( ( DU[i] == 0.0 ) && ( i <= end0pos ) ) i++;
+		while ( i <= lastNonzeroIndex ) {
+			var runStart = i;
+			//for (; (DU[i]==0) && (i<=lastNonzeroIndex); i++) {  };  <- it's a 'while' loop
+			while( ( DU[i] == 0.0 ) && ( i <= lastNonzeroIndex ) ) i++;
 
-			var nrzeroes: Int = i - startpos;
-			if ( nrzeroes >= 16 ) {
-				//for (var nrmarker: Int=1; nrmarker <= nrzeroes/16; nrmarker++) {
-				for( nrmarker in 0...(nrzeroes >> 4) ) writeBits(M16zeroes);
-				nrzeroes &= 0xF;
+			var zeroCount: Int = i - runStart;
+			if ( zeroCount >= 16 ) {
+				//for (var zeroRunIndex: Int=1; zeroRunIndex <= zeroCount/16; zeroRunIndex++) {
+				for( zeroRunIndex in 0...(zeroCount >> 4) ) writeBits(M16zeroes);
+				zeroCount &= 0xF;
 			}
-			idx = 32767 + Std.int( DU[i] );  //<- line added
-			writeBits( HTAC.get( nrzeroes * 16 + category.get( idx ) ) );
-			writeBits( bitcode.get( idx ) );
+			tableIndex = 32767 + Std.int( DU[i] );  //<- line added
+			writeBits( HTAC.get( zeroCount * 16 + category.get( tableIndex ) ) );
+			writeBits( bitcode.get( tableIndex ) );
 			i++;
 		}
-		if( end0pos != 63 ) writeBits(EOB);
+		if( lastNonzeroIndex != 63 ) writeBits(EOB);
 		return DC;
 	}
 
@@ -534,23 +601,29 @@ class JpegWriter {
 	var UDU: Array<Float>;
 	var VDU: Array<Float>;
 
+	/**
+		Converts the ARGB input to centered luma and chroma samples for one block. Repeats edge pixels when the block extends beyond the source.
+	**/
 	function RGB2YUV(img: haxe.io.Bytes, width : Int, height : Int, xpos: Int, ypos: Int) {
-		var pos = 0;
+		var sampleIndex = 0;
 		for( y in 0...8 ) {
 			final row = (y + ypos < height ? y + ypos : height - 1) * width;
 			for( x in 0...8 ) {
 				var offset = ((row + (x + xpos < width ? x + xpos : width - 1)) << 2) + 1; // skip alpha
-				var R = img.get(offset++);
-				var G = img.get(offset++);
-				var B = img.get(offset++);
-				YDU[pos] = ((( 0.29900) * R + ( 0.58700) * G + ( 0.11400) * B)) -128;
-				UDU[pos] = (((-0.16874) * R + (-0.33126) * G + ( 0.50000) * B));
-				VDU[pos] = ((( 0.50000) * R + (-0.41869) * G + (-0.08131) * B));
-				pos++;
+				var red = img.get(offset++);
+				var green = img.get(offset++);
+				var blue = img.get(offset++);
+				YDU[sampleIndex] = ((( 0.29900) * red + ( 0.58700) * green + ( 0.11400) * blue)) -128;
+				UDU[sampleIndex] = (((-0.16874) * red + (-0.33126) * green + ( 0.50000) * blue));
+				VDU[sampleIndex] = ((( 0.50000) * red + (-0.41869) * green + (-0.08131) * blue));
+				sampleIndex++;
 			}
 		}
 	}
 
+	/**
+		Initializes the encoder tables and associates the output stream.
+	**/
 	public function new( out : haxe.io.Output ) {
 	//begin : lines added to initialize variables
 		YTable = new Array<Int>();
@@ -565,8 +638,8 @@ class JpegWriter {
 		bitcode = new Map();  //<- 65535 elements <BitString>
 		category = new Map();  //<- 65535 elements <Int>
 		byteout = out;
-		bytenew = 0;
-		bytepos = 7;
+		partialByte = 0;
+		outputBitIndex = 7;
 
 		YDC_HT = new Map();
 		UVDC_HT = new Map();
@@ -590,6 +663,9 @@ class JpegWriter {
 		initCategoryNumber();
 	}
 
+	/**
+		Builds one centered and inverted ink component block, repeating the nearest edge sample as needed.
+	**/
 	function cmykBlock(image:JpegData, x:Int, y:Int, channel:Int):Void {
 		var position = 0;
 		for (dy in 0...8) {
@@ -601,19 +677,22 @@ class JpegWriter {
 		}
 	}
 
+	/**
+		Writes a complete baseline JPEG. In CMYK mode the input supplies four ink channels per pixel, otherwise it supplies ARGB.
+	**/
 	public function write(image:JpegData, cmyk:Bool = false) {
 		// init quality table
 		var quality = image.quality;
 		if( quality <= 0 ) quality = 1;
 		if( quality > 100 ) quality = 100;
-		var sf =
+		var qualityScale =
 			if( quality < 50 ) Std.int( 5000 / quality )
 			else Std.int( 200 - quality * 2 );
-		initQuantTables(sf);
+		initQuantTables(qualityScale);
 
 		// Initialize bit writer
-		bytenew = 0;
-		bytepos = 7;
+		partialByte = 0;
+		outputBitIndex = 7;
 
 		var width = image.width;
 		var height = image.height;
@@ -631,8 +710,8 @@ class JpegWriter {
 		var DCU = 0.0;
 		var DCV = 0.0;
 		final inkPredictors = [0.0, 0.0, 0.0, 0.0];
-		bytenew = 0;
-		bytepos = 7;
+		partialByte = 0;
+		outputBitIndex = 7;
 		var ypos = 0;
 		while( ypos < height ) {
 			var xpos = 0;
@@ -654,8 +733,8 @@ class JpegWriter {
 		}
 
 		// Do the bit alignment of the EOI marker
-		if( bytepos < 7 ) {
-			var fillbits = new BitString( bytepos + 1, ( 1 << (bytepos + 1) ) - 1 );
+		if( outputBitIndex < 7 ) {
+			var fillbits = new BitString( outputBitIndex + 1, ( 1 << (outputBitIndex + 1) ) - 1 );
 			writeBits(fillbits);
 		}
 
@@ -663,12 +742,16 @@ class JpegWriter {
 	}
 }
 
+/**
+	A code value together with the number of bits the entropy writer emits.
+**/
 private class BitString {
-	public var len: Int;
-	public var val: Int;
+	public var length: Int;
+	public var value: Int;
 
-	public function new( l: Int, v: Int ) {
-		len = l;
-		val = v;
+	/** Stores a code value and its encoded bit length. **/
+	public function new( bitLength: Int, codeValue: Int ) {
+		length = bitLength;
+		value = codeValue;
 	}
 }

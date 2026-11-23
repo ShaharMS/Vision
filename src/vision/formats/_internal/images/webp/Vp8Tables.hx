@@ -2,6 +2,9 @@ package vision.formats._internal.images.webp;
 
 // Adapted from golang.org/x/image/vp8, copyright The Go Authors. See VP8-LICENSE.
 
+/**
+	Encoded VP8 lookup constants for quantizer scaling and entropy decoding. Array order matches the codec’s token, context and coefficient indices.
+**/
 @:noCompletion
 class Vp8Tables {
 	public static final tokenProbUpdateProb = [

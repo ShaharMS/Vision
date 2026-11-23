@@ -8,6 +8,9 @@ import vision.algorithms.Radix;
 using vision.tools.MathTools;
 import vision.tools.MathTools.*;
 
+/**
+	Array extensions for regrouping, statistics, distances and ordered distinct values. Numeric operations select the appropriate type overload.
+**/
 class ArrayTools {
 	/**
 		Takes a 2D array and flattens it to a regular, 1D array.
@@ -45,21 +48,22 @@ class ArrayTools {
 	**/
 	overload extern public static inline function raise<T>(array:Array<T>, predicateOpensArray:Bool, predicate:T->Bool):Array<Array<T>> {
 		var raised:Array<Array<T>> = [];
-		var temp:Array<T> = [];
+		var currentGroup:Array<T> = [];
 
 		for (i in 0...array.length) {
-			if (!predicateOpensArray) temp.push(array[i]);
+			if (!predicateOpensArray) currentGroup.push(array[i]);
 			if (predicate(array[i])) {
-				if (temp.length > 0) raised.push(temp);
-				temp = [];
+				if (currentGroup.length > 0) raised.push(currentGroup);
+				currentGroup = [];
 			}
-			if (predicateOpensArray) temp.push(array[i]);
+			if (predicateOpensArray) currentGroup.push(array[i]);
 		}
 
-		if (temp.length > 0) raised.push(temp);
+		if (currentGroup.length > 0) raised.push(currentGroup);
 		return raised;
 	}
 
+	/** Returns the smallest entry by numeric comparison. **/
 	overload extern public static inline function min<T:EitherType<Int ,Float>>(values:Array<T>):T {
 		if (values.length == 0) {
 			#if (hl || cppia || cpp || java || jvm || cs || flash)
@@ -75,6 +79,7 @@ class ArrayTools {
 		return min;
 	}
 
+	/** Returns the smallest entry by numeric comparison. **/
 	overload extern public static inline function min(values:Array<Int64>):Int64 {
 		if (values.length == 0) {
 			#if (hl || cppia || cpp || java || jvm || cs || flash)
@@ -90,6 +95,7 @@ class ArrayTools {
 		return min;
 	}
 
+	/** Returns the smallest entry by the supplied score, retaining the first on ties. **/
 	overload extern public static inline function min<T>(values:Array<T>, valueFunction:T->Float):T {
 		if (values.length == 0) return null;
 		var min = values[0];
@@ -105,6 +111,7 @@ class ArrayTools {
 		return min;
 	}
 
+	/** Returns the largest entry by numeric comparison. **/
 	overload extern public static inline function max<T:EitherType<Int ,Float>>(values:Array<T>):T {
 		var max = values[0];
 		for (i in 0...values.length) {
@@ -113,6 +120,7 @@ class ArrayTools {
 		return max;
 	}
 
+	/** Returns the largest entry by numeric comparison. **/
 	overload extern public static inline function max(values:Array<Int64>):Int64 {
 		var max = values[0];
 		for (i in 0...values.length) {
@@ -121,6 +129,7 @@ class ArrayTools {
 		return max;
 	}
 
+	/** Returns the largest entry by the supplied score, retaining the first on ties. **/
 	overload extern public static inline function max<T>(values:Array<T>, valueFunction:T->Float):T {
 		var max = values[0];
 		var maxValue = valueFunction(max);
@@ -135,6 +144,7 @@ class ArrayTools {
 		return max;
 	}
 
+	/** Returns the arithmetic mean. For Int64, converts the quotient and remainder separately. **/
 	overload extern public static inline function average<T:EitherType<Int, Float>>(values:Array<T>):Float {
 		var sum = 0.;
 		for (v in values) {
@@ -143,6 +153,7 @@ class ArrayTools {
 		return sum / values.length;
 	}
 
+	/** Returns the arithmetic mean. For Int64, converts the quotient and remainder separately. **/
 	overload extern public static inline function average(values:Array<Int64>):Float {
 		var sum = Int64.make(0, 0);
 		for (v in values) {
@@ -160,30 +171,34 @@ class ArrayTools {
 		if (values.length > 5000) {
 			return Radix.sort(values.copy())[floor(values.length / 2)];
 		}
-		var s = values.copy();
-		ArraySort.sort(s, (a, b) -> a - b);
-		return s[floor(values.length / 2)];
+		var sortedValues = values.copy();
+		ArraySort.sort(sortedValues, (a, b) -> a - b);
+		return sortedValues[floor(values.length / 2)];
 	}
 
+	/** Returns the middle sorted value, using the upper middle for an even number of entries. **/
 	extern overload public static inline function median(values:Array<Int64>):Int64 {
 		if (values.length > 5000) {
 			return Radix.sort(values.copy())[floor(values.length / 2)];
 		}
-		var s = values.copy();
-		ArraySort.sort(s, (a, b) -> a.low - b.low);
-		ArraySort.sort(s, (a, b) -> a.high - b.high);
-		return s[floor(values.length / 2)];
+		var sortedValues = values.copy();
+		ArraySort.sort(sortedValues, (a, b) -> a.low - b.low);
+		ArraySort.sort(sortedValues, (a, b) -> a.high - b.high);
+		return sortedValues[floor(values.length / 2)];
 	}
 
 	/**
 		Gets the median of the given values.
 	**/
 	extern overload public static inline function median(values:Array<Float>):Float {
-		var s = values.copy();
-		ArraySort.sort(s, (a, b) -> Std.int(a - b));
-		return s[floor(values.length / 2)];
+		var sortedValues = values.copy();
+		ArraySort.sort(sortedValues, (a, b) -> Std.int(a - b));
+		return sortedValues[floor(values.length / 2)];
 	}
 
+	/**
+		Sums the supplied pairwise distance over corresponding elements. Stops at the end of the shorter array.
+	**/
 	public static function distanceTo<T>(array:Array<T>, to:Array<T>, distanceFunction:(T, T) -> Float):Float {
 		var sum = 0.;
 		var length = array.length < to.length ? array.length : to.length;
@@ -193,6 +208,9 @@ class ArrayTools {
 		return sum;
 	}
 
+	/**
+		Maps each input to zero or more output elements and concatenates the results in input order.
+	**/
 	public static function flatMap<T, K>(array:Array<T>, mappingFunction:(T) -> Array<K>):Array<K> {
 		var result = [];
 		for (i in 0...array.length) {
@@ -201,6 +219,9 @@ class ArrayTools {
 		return result;
 	}
 
+	/**
+		Returns the first occurrence of each distinct value, using Haxe equality and preserving input order.
+	**/
 	public static function distinct<T>(array:Array<T>):Array<T> {
 		var result = [];
 		for (i in 0...array.length) {

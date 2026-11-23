@@ -7,6 +7,9 @@ import vision.algorithms.BicubicInterpolation;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Cubic resizing on gradients, a tiny raster and a checkerboard.
+**/
 @:access(vision.algorithms.BicubicInterpolation)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

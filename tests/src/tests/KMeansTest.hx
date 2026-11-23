@@ -9,10 +9,16 @@ import vision.ds.Color;
 import vision.ds.Image;
 import vision.exceptions.ClusteringError;
 
+/**
+	Convergence, distinct color grouping and random initialization behavior.
+**/
 @:access(vision.algorithms.KMeans)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class KMeansTest extends utest.Test {
+	/**
+		Returns the integer mean used as the cluster center for numeric fixtures.
+	**/
 	function averageInts(values:Array<Int>):Int {
 		var sum = 0;
 		for (value in values) {
@@ -21,6 +27,9 @@ class KMeansTest extends utest.Test {
 		return Math.round(sum / values.length);
 	}
 
+	/**
+		Normalizes cluster order for comparison across random initialization.
+	**/
 	function normalizeClusters(clusters:Array<Array<Int>>):Array<Array<Int>> {
 		var normalized = [for (cluster in clusters) {
 			var copy = cluster.copy();

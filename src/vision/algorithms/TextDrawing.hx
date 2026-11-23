@@ -13,7 +13,12 @@ import vision.formats._internal.fonts.TextShaper;
 import vision.formats._internal.fonts.FontData.FontPoint;
 import vision.ds.specifics.TextOptions;
 
-/** Lays out and rasterizes decoded font outlines. **/
+/**
+	Converts shaped glyph outlines into pixels. Layout scales font design units,
+	positions glyphs along each baseline, and applies pair spacing. Rasterization
+	flattens curves to segments, measures horizontal coverage on several scanlines
+	per pixel, then composites the ink over the destination.
+**/
 @:noCompletion
 class TextDrawing {
 	// Rasterization quality settings and OpenType weight-class limits.
@@ -25,12 +30,18 @@ class TextDrawing {
 	static inline var MAX_FONT_WEIGHT = 1000;
 	static inline var MAX_CHANNEL_VALUE = 255;
 
+	/**
+		Checks that size is positive and finite, line height is finite and nonnegative, and weight is in the supported OpenType range.
+	**/
 	public static function validateOptions(options:TextOptions):Void {
 		if (!Math.isFinite(options.size) || options.size <= 0 || !Math.isFinite(options.lineHeight)
 			|| options.lineHeight < 0 || options.weight < MIN_FONT_WEIGHT || options.weight > MAX_FONT_WEIGHT)
 			throw new TextDrawingError("Text size, line height, or weight is invalid.");
 	}
 
+	/**
+		Draws the laid-out text at the supplied image origin, using options for sizing, direction, and color.
+	**/
 	public static function draw(image:Image, x:Int, y:Int, text:String, font:Font, options:TextOptions):Void {
 		final scale = options.size / font.unitsPerEm;
 		layout(text, font.data, options, (id, left, baseline) -> {
@@ -38,6 +49,9 @@ class TextDrawing {
 		});
 	}
 
+	/**
+		Allocates an image around the laid-out text and line bounds, adds padding, and shifts the drawing origin so negative bearings fit.
+	**/
 	public static function textImage(font:Font, text:String, options:TextOptions, padding:Int):Image {
 		validateOptions(options);
 		final bounds = new OutlineBounds();
@@ -57,11 +71,17 @@ class TextDrawing {
 		return result;
 	}
 
+	/**
+		Returns the glyph outline bounds at the requested pixel size.
+	**/
 	public static function glyphBounds(glyph:Glyph, size:Float):Rectangle {
 		final scale = glyphScale(glyph, size);
 		return outlineBounds(glyph.font.data.outline(glyph.id), scale).rectangle();
 	}
 
+	/**
+		Rasterizes a single glyph to a new padded image.
+	**/
 	public static function glyphImage(glyph:Glyph, size:Float, color:Color, padding:Int):Image {
 		final scale = glyphScale(glyph, size);
 		final outline = glyph.font.data.outline(glyph.id);
@@ -71,11 +91,17 @@ class TextDrawing {
 		return result;
 	}
 
+	/**
+		Converts font design units to image pixels for the supplied glyph size.
+	**/
 	static function glyphScale(glyph:Glyph, size:Float):Float {
 		if (!Math.isFinite(size) || size <= 0) throw new TextDrawingError("Glyph size must be finite and positive.");
 		return size / glyph.font.unitsPerEm;
 	}
 
+	/**
+		Collects scaled outline bounds at the origin for a standalone glyph.
+	**/
 	static function outlineBounds(outline:Array<Array<FontPoint>>, scale:Float):OutlineBounds {
 		final bounds = new OutlineBounds();
 		bounds.includeOutline(outline, 0, 0, scale);
@@ -83,6 +109,9 @@ class TextDrawing {
 		return bounds;
 	}
 
+	/**
+		Shapes and positions each line. Calls place for every glyph with its index and pixel position, and optionally reports each line extent.
+	**/
 	static function layout(text:String, font:FontData, options:TextOptions, place:(Int, Float, Float)->Void,
 		?lineBounds:(Float, Float, Float)->Void):Void {
 		final scale = options.size / font.unitsPerEm;
@@ -110,6 +139,9 @@ class TextDrawing {
 		}
 	}
 
+	/**
+		Converts a closed glyph contour to line segments, subdividing quadratic curves and handling implied on-curve midpoints.
+	**/
 	static function flatten(points:Array<FontPoint>, x:Float, baseline:Float, scale:Float):Array<Point2D> {
 		final last = points[points.length - 1];
 		final first = points[0];
@@ -129,11 +161,11 @@ class TextDrawing {
 				final bend = Math.abs(previous.x - 2 * point.x + end.x) + Math.abs(previous.y - 2 * point.y + end.y);
 				final steps = Std.int(Math.min(MAX_CURVE_STEPS, Math.max(MIN_CURVE_STEPS, Math.ceil(Math.sqrt(bend * scale)))));
 				for (j in 1...steps + 1) {
-					final t = j / steps;
-					final u = 1 - t;
-					final px = u * u * previous.x + 2 * u * t * point.x + t * t * end.x;
-					final py = u * u * previous.y + 2 * u * t * point.y + t * t * end.y;
-					result.push(new Point2D(x + px * scale, baseline - py * scale));
+					final curveFraction = j / steps;
+					final remainingFraction = 1 - curveFraction;
+					final pixelX = remainingFraction * remainingFraction * previous.x + 2 * remainingFraction * curveFraction * point.x + curveFraction * curveFraction * end.x;
+					final pixelY = remainingFraction * remainingFraction * previous.y + 2 * remainingFraction * curveFraction * point.y + curveFraction * curveFraction * end.y;
+					result.push(new Point2D(x + pixelX * scale, baseline - pixelY * scale));
 				}
 				previous = end;
 			}
@@ -141,10 +173,16 @@ class TextDrawing {
 		return result;
 	}
 
+	/**
+		Constructs the implied on-curve midpoint between adjacent control points.
+	**/
 	static inline function midpoint(a:FontPoint, b:FontPoint):FontPoint {
 		return {x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5, onCurve: true};
 	}
 
+	/**
+		Accumulates pixel coverage across scanlines using nonzero winding, then applies source-over alpha compositing.
+	**/
 	static function rasterize(image:Image, contours:Array<Array<FontPoint>>, x:Float, baseline:Float, scale:Float, ink:Color):Void {
 		if (contours.length == 0 || ink.alpha == 0) return;
 		final paths = [for (contour in contours) flatten(contour, x, baseline, scale)];
@@ -163,17 +201,17 @@ class TextDrawing {
 		final minY = Math.floor(Math.max(0, top));
 		final maxY = Math.ceil(Math.min(image.height, bottom));
 		final coverage = [for (_ in minX...maxX) 0.0];
-		for (py in minY...maxY) {
+		for (pixelY in minY...maxY) {
 			for (i in 0...coverage.length) coverage[i] = 0;
 			for (sample in 0...SCANLINES_PER_PIXEL) {
-				final line = py + (sample + 0.5) / SCANLINES_PER_PIXEL;
+				final line = pixelY + (sample + 0.5) / SCANLINES_PER_PIXEL;
 				final crossings:Array<{x:Float, direction:Int}> = [];
 				for (path in paths) {
-					var a = path[path.length - 1];
-					for (b in path) {
-						if ((a.y <= line && b.y > line) || (b.y <= line && a.y > line))
-							crossings.push({x: a.x + (line - a.y) * (b.x - a.x) / (b.y - a.y), direction: b.y > a.y ? 1 : -1});
-						a = b;
+					var previousPoint = path[path.length - 1];
+					for (nextPoint in path) {
+						if ((previousPoint.y <= line && nextPoint.y > line) || (nextPoint.y <= line && previousPoint.y > line))
+							crossings.push({x: previousPoint.x + (line - previousPoint.y) * (nextPoint.x - previousPoint.x) / (nextPoint.y - previousPoint.y), direction: nextPoint.y > previousPoint.y ? 1 : -1});
+						previousPoint = nextPoint;
 					}
 				}
 				crossings.sort((a, b) -> a.x < b.x ? -1 : a.x > b.x ? 1 : 0);
@@ -183,21 +221,21 @@ class TextDrawing {
 					if (winding == 0) start = crossing.x;
 					winding += crossing.direction;
 					if (winding != 0) continue;
-					final lo = Math.max(minX, start);
-					final hi = Math.min(maxX, crossing.x);
-					if (hi <= lo) continue;
-					for (px in Math.floor(lo)...Math.ceil(hi))
-						coverage[px - minX] += Math.min(px + 1, hi) - Math.max(px, lo);
+					final spanLeft = Math.max(minX, start);
+					final spanRight = Math.min(maxX, crossing.x);
+					if (spanRight <= spanLeft) continue;
+					for (pixelX in Math.floor(spanLeft)...Math.ceil(spanRight))
+						coverage[pixelX - minX] += Math.min(pixelX + 1, spanRight) - Math.max(pixelX, spanLeft);
 				}
 			}
 			for (i in 0...coverage.length) {
 				if (coverage[i] <= 0) continue;
-				final px = i + minX;
+				final pixelX = i + minX;
 				final alpha = Math.min(1, coverage[i] / SCANLINES_PER_PIXEL) * ink.alphaFloat;
-				final background = image.getPixel(px, py);
+				final background = image.getPixel(pixelX, pixelY);
 				final remainder = background.alphaFloat * (1 - alpha);
 				final opacity = alpha + remainder;
-				image.setPixel(px, py, Color.fromRGBA(Math.round((ink.red * alpha + background.red * remainder) / opacity),
+				image.setPixel(pixelX, pixelY, Color.fromRGBA(Math.round((ink.red * alpha + background.red * remainder) / opacity),
 					Math.round((ink.green * alpha + background.green * remainder) / opacity),
 					Math.round((ink.blue * alpha + background.blue * remainder) / opacity), Math.round(opacity * MAX_CHANNEL_VALUE)));
 			}
@@ -205,6 +243,9 @@ class TextDrawing {
 	}
 }
 
+/**
+	Tracks the finite image-space extent needed to measure or allocate an outline.
+**/
 private class OutlineBounds {
 	// Limit either coordinate to half the signed Int range so extents fit in Int.
 	static inline var MAX_COORDINATE = MAX_INT >> 1;
@@ -215,8 +256,14 @@ private class OutlineBounds {
 	var right = Math.NEGATIVE_INFINITY;
 	var bottom = Math.NEGATIVE_INFINITY;
 
+	/**
+		Starts with no measured points.
+	**/
 	public function new() {}
 
+	/**
+		Expands the bounds to include one finite supported coordinate.
+	**/
 	public function include(x:Float, y:Float):Void {
 		left = Math.min(left, x);
 		top = Math.min(top, y);
@@ -224,11 +271,17 @@ private class OutlineBounds {
 		bottom = Math.max(bottom, y);
 	}
 
+	/**
+		Adds outline points after scaling and translating them to the baseline.
+	**/
 	public function includeOutline(contours:Array<Array<FontPoint>>, x:Float, baseline:Float, scale:Float):Void {
 		for (contour in contours)
 			for (point in contour) include(x + point.x * scale, baseline - point.y * scale);
 	}
 
+	/**
+		Returns integer pixel bounds by rounding the measured edges outwards.
+	**/
 	public function rectangle():Rectangle {
 		if (!Math.isFinite(left) || !Math.isFinite(right) || !Math.isFinite(top) || !Math.isFinite(bottom)
 			|| left < -MAX_COORDINATE || top < -MAX_COORDINATE || right > MAX_COORDINATE || bottom > MAX_COORDINATE)
@@ -238,6 +291,9 @@ private class OutlineBounds {
 		return {x: x, y: y, width: Math.ceil(right) - x, height: Math.ceil(bottom) - y};
 	}
 
+	/**
+		Allocates a blank image with the measured extent and the requested padding.
+	**/
 	public function image(padding:Int):Image {
 		if (padding < 0) throw new TextDrawingError("Text padding cannot be negative.");
 		final bounds = rectangle();

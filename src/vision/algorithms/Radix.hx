@@ -30,23 +30,17 @@ import haxe.Int64;
 **/
 class Radix {
 	/**
-	 * Gets the maximum in array `array`.
-	 * @param array an array of type `Int`, `Int64` or `UInt`
-	 * @param endIndex optional, an index after which we stop checking for a maximum 
-	 * (useful if the range in which the maximum value is present is known)
-	 */
+		Returns the largest element in the prefix ending before endIndex, or searches the whole array if no end is given.
+	**/
 	static function getMax<T:EitherType<Int, Int64>>(array:Array<T>, ?endIndex:Int) {
 		final limit:Int = endIndex == null ? array.length : endIndex;
 		return ArrayTools.max(array.slice(0, limit));
 	}
 
 	/**
-	 * Does a counting sort on `array` according to the digit's placement represented by `exp`
-	 * @param array an array of type `Int`, `Int64` or `UInt`
-	 * @param exp Represents the digit's "place" on which were going to count - `10` will count on the last digit, `100` will count on the second-to-last, etc.
-	 * @param endIndex optional, an index after which we stop sorting
-	 */
-	static function countingSort<T:EitherType<Int, Int64>>(array:Array<T>, exp:Int, ?endIndex:Int) {
+		Stable counting pass over one decimal digit. The place value is one for units, ten for tens, and so on. Sorts only the prefix before endIndex when supplied.
+	**/
+	static function countingSort<T:EitherType<Int, Int64>>(array:Array<T>, placeValue:Int, ?endIndex:Int) {
 		final limit:Int = endIndex == null ? array.length : endIndex;
 
 		var output:Array<T> = [];
@@ -55,7 +49,7 @@ class Radix {
 
 		// Store count of occurrences in `count`
 		while (++i < limit)
-			count[Std.int(array[i] / exp) % 10]++;
+			count[Std.int(array[i] / placeValue) % 10]++;
 
 		i = 0;
 
@@ -68,8 +62,8 @@ class Radix {
 		
 		// Build the output array
 		while (--i >= 0) {
-			output[count[Std.int(array[i] / exp) % 10] - 1] = array[i];
-			count[Std.int(array[i] / exp) % 10]--;
+			output[count[Std.int(array[i] / placeValue) % 10] - 1] = array[i];
+			count[Std.int(array[i] / placeValue) % 10]--;
 		}
 
 		i = -1;
@@ -97,14 +91,14 @@ class Radix {
 		for (array in [negatives, positives]) {
 			// Find the maximum number to know the number of digits
 			final max = getMax(array, array.length);
-			var exp = 1;
+			var placeValue = 1;
 	
 			// Do counting sort for every digit. Note that
-			// instead of passing digit number, exp is passed.
-			// exp is 10^i where i is current digit number
-			while (max / exp > 0) {
-				array = countingSort(array, exp, array.length);
-				exp *= 10;
+			// instead of passing digit number, placeValue is passed.
+			// placeValue is 10^i where i is current digit number
+			while (max / placeValue > 0) {
+				array = countingSort(array, placeValue, array.length);
+				placeValue *= 10;
 			}
 		}
 
@@ -113,22 +107,24 @@ class Radix {
 		return main = negatives.concat(positives);
 	}
 
+	/** Sorts unsigned values by stable decimal counting passes, from units toward higher digits. **/
 	overload extern public static inline function sort(main:Array<UInt>):Array<UInt> {
 		// Find the maximum number to know the number of digits
 		final max = getMax(main, main.length);
-		var exp = 1;
+		var placeValue = 1;
 	
 		// Do counting sort for every digit. Note that
-		// instead of passing digit number, exp is passed.
-		// exp is 10^i where i is current digit number
-		while (max / exp > 0) {
-			main = countingSort(main, exp, main.length);
-			exp *= 10;
+		// instead of passing digit number, placeValue is passed.
+		// placeValue is 10^i where i is current digit number
+		while (max / placeValue > 0) {
+			main = countingSort(main, placeValue, main.length);
+			placeValue *= 10;
 		}
 
 		return main;
 	}
 
+	/** Separates signed 64-bit values by sign, sorts their magnitudes by digit, then reverses and restores the negative group. **/
 	overload extern public static inline function sort(main:Array<Int64>):Array<Int64> {
 		
 		var negatives = [], positives = [];
@@ -142,14 +138,14 @@ class Radix {
 		for (array in [negatives, positives]) {
 			// Find the maximum number to know the number of digits
 			final max = getMax(array, array.length);
-			var exp = 1;
+			var placeValue = 1;
 	
 			// Do counting sort for every digit. Note that
-			// instead of passing digit number, exp is passed.
-			// exp is 10^i where i is current digit number
-			while (max / exp > 0) {
-				array = countingSort(array, exp, array.length);
-				exp *= 10;
+			// instead of passing digit number, placeValue is passed.
+			// placeValue is 10^i where i is current digit number
+			while (max / placeValue > 0) {
+				array = countingSort(array, placeValue, array.length);
+				placeValue *= 10;
 			}
 		}
 

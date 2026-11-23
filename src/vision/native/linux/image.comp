@@ -1,4 +1,5 @@
 #version 450
+/// The host dispatches over the selection bounds in 16 × 16 groups. One invocation owns one destination pixel.
 layout(local_size_x=16, local_size_y=16) in;
 layout(set=0,binding=0,std430) readonly buffer Source { uint pixels[]; } src;
 layout(set=0,binding=1,std430) buffer Target { uint pixels[]; } dst;
@@ -13,18 +14,24 @@ layout(set=0,binding=2,std430) readonly buffer Parameters {
 } p;
 layout(set=0,binding=3,std430) readonly buffer Selection { uint pixels[]; } selection;
 
+/// Converts a packed ARGB byte sequence to individual 0–255 RGBA components.
 vec4 unpackPixel(uint c) {
     return vec4((c >> 8) & 255u, (c >> 16) & 255u, c >> 24, c & 255u);
 }
+/// Clamps channels and packs them back in the native byte layout.
 uint packPixel(vec4 c) {
     uvec4 b = uvec4(clamp(c, 0.0, 255.0));
     return b.a | (b.r << 8) | (b.g << 16) | (b.b << 24);
 }
+/// Repeats the nearest source pixel for sample coordinates beyond an edge.
 vec4 samplePixel(ivec2 pos) {
     ivec2 q = clamp(pos, ivec2(0), ivec2(p.sourceWidth - 1, p.sourceHeight - 1));
     return unpackPixel(src.pixels[q.y * p.sourceWidth + q.x]);
 }
 
+/// Offsets the dispatch into image coordinates and rejects masked pixels.
+/// Resampling maps the output coordinate to the source, convolution accumulates weighted neighbors,
+/// and point operations use the current pixel. Presentation converts channel order for the swapchain.
 void main() {
     ivec2 local = ivec2(gl_GlobalInvocationID.xy);
     ivec2 pos = local + ivec2(p.regionX, p.regionY);

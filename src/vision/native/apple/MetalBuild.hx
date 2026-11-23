@@ -4,7 +4,13 @@ package vision.native.apple;
 import haxe.macro.Context;
 import haxe.io.Path;
 
+/**
+	Compile-time setup for Metal image storage and macOS presentation.
+**/
 class MetalBuild {
+	/**
+		Adds the native header dependency and links Metal, Foundation, and the Objective-C runtime. macOS windows also require AppKit and QuartzCore.
+	**/
 	public static function configure():Array<haxe.macro.Expr.Field> {
 		final header = sys.FileSystem.absolutePath(Context.resolvePath("vision/native/apple/MetalDevice.hpp"));
 		final directory = Path.directory(header);

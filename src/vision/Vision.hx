@@ -289,20 +289,20 @@ class Vision {
 		var size = kernelRadius * 2 + 1;
 		for (_ in 0...iterations) {
 			image.forEachPixelInView((x, y, pixel) -> {
-				var r = 0., g = 0., b = 0., a = 0., denominator = 0;
-				for (c in image.getNeighborsOfPixelIter(x, y, size, circularKernel)) {
-					denominator++;
-					r += c.red;
-					g += c.green;
-					b += c.blue;
-					if (affectAlpha) a += c.alpha;
+				var redSum = 0., greenSum = 0., blueSum = 0., alphaSum = 0., neighborCount = 0;
+				for (neighborColor in image.getNeighborsOfPixelIter(x, y, size, circularKernel)) {
+					neighborCount++;
+					redSum += neighborColor.red;
+					greenSum += neighborColor.green;
+					blueSum += neighborColor.blue;
+					if (affectAlpha) alphaSum += neighborColor.alpha;
 				}
 
-				r /= denominator;
-				g /= denominator;
-				b /= denominator;
-				if (affectAlpha) a /= denominator else a = pixel.alpha;
-				image.setUnsafePixel(x, y, Color.interpolate(pixel, Color.fromRGBA(Std.int(r), Std.int(g), Std.int(b), Std.int(a)), strength));
+				redSum /= neighborCount;
+				greenSum /= neighborCount;
+				blueSum /= neighborCount;
+				if (affectAlpha) alphaSum /= neighborCount else alphaSum = pixel.alpha;
+				image.setUnsafePixel(x, y, Color.interpolate(pixel, Color.fromRGBA(Std.int(redSum), Std.int(greenSum), Std.int(blueSum), Std.int(alphaSum)), strength));
 			});
 		}
 
@@ -328,26 +328,26 @@ class Vision {
 		var blockSize = pixelSize * pixelSize;
 		image.forEachPixelInView((x, y, pixel) -> {
 			if (x % pixelSize != 0 || y % pixelSize != 0) return;
-			var r = 0., g = 0., b = 0., a = 0.;
-			for (offX in 0...pixelSize) {
-				for (offY in 0...pixelSize) {
-					var c = image.getSafePixel(x + offX, y + offY);
-					r += c.red;
-					g += c.green;
-					b += c.blue;
-					if (affectAlpha) a += c.alpha;
+			var redSum = 0., greenSum = 0., blueSum = 0., alphaSum = 0.;
+			for (columnOffset in 0...pixelSize) {
+				for (rowOffset in 0...pixelSize) {
+					var sampleColor = image.getSafePixel(x + columnOffset, y + rowOffset);
+					redSum += sampleColor.red;
+					greenSum += sampleColor.green;
+					blueSum += sampleColor.blue;
+					if (affectAlpha) alphaSum += sampleColor.alpha;
 				}
 			}
 
-			r /= blockSize;
-			g /= blockSize;
-			b /= blockSize;
-			if (affectAlpha) a /= blockSize else a = pixel.alpha;
-			var color = Color.fromRGBA(Std.int(r), Std.int(g), Std.int(b), Std.int(a));
-			for (offX in 0...pixelSize) {
-				for (offY in 0...pixelSize) {
-					if (affectAlpha) color.alpha = image.getSafePixel(x + offX, y + offY).alpha;
-					image.setSafePixel(x + offX, y + offY, color);
+			redSum /= blockSize;
+			greenSum /= blockSize;
+			blueSum /= blockSize;
+			if (affectAlpha) alphaSum /= blockSize else alphaSum = pixel.alpha;
+			var color = Color.fromRGBA(Std.int(redSum), Std.int(greenSum), Std.int(blueSum), Std.int(alphaSum));
+			for (columnOffset in 0...pixelSize) {
+				for (rowOffset in 0...pixelSize) {
+					if (affectAlpha) color.alpha = image.getSafePixel(x + columnOffset, y + rowOffset).alpha;
+					image.setSafePixel(x + columnOffset, y + rowOffset, color);
 				}
 			}
 		});
@@ -376,13 +376,13 @@ class Vision {
 		@return The given image, posterized. The original image is modified.
 	**/
 	public static function posterize(image:Image, bitsPerChannel:Int = 4, affectAlpha:Bool = true):Image {
-		var denominator = (256 / bitsPerChannel).floor(); // Is an integer anyways.
+		var channelStep = (256 / bitsPerChannel).floor(); // Is an integer anyways.
 		image.forEachPixelInView((x, y, pixel) -> {
-			var r = (pixel.red / denominator).round() * denominator;
-			var g = (pixel.green / denominator).round() * denominator;
-			var b = (pixel.blue / denominator).round() * denominator;
-			var a = affectAlpha ? (pixel.alpha / denominator).round() * denominator : pixel.alpha;
-			image.setUnsafePixel(x, y, Color.fromRGBA(r, g, b, a));
+			var red = (pixel.red / channelStep).round() * channelStep;
+			var green = (pixel.green / channelStep).round() * channelStep;
+			var blue = (pixel.blue / channelStep).round() * channelStep;
+			var alpha = affectAlpha ? (pixel.alpha / channelStep).round() * channelStep : pixel.alpha;
+			image.setUnsafePixel(x, y, Color.fromRGBA(red, green, blue, alpha));
 		});
 
 		return image;
@@ -485,17 +485,17 @@ class Vision {
 		var maxRadius = Math.min(centerX, centerY);
 
 		image.forEachPixelInView((x, y, color) -> {
-			var dx = (x - centerX) / maxRadius;
-            var dy = (y - centerY) / maxRadius;
-            var distance = Math.sqrt(dx * dx + dy * dy);
+			var normalizedOffsetX = (x - centerX) / maxRadius;
+            var normalizedOffsetY = (y - centerY) / maxRadius;
+            var distance = Math.sqrt(normalizedOffsetX * normalizedOffsetX + normalizedOffsetY * normalizedOffsetY);
 
-			var r = Math.pow(distance, distance * strength);
+			var mappedRadius = Math.pow(distance, distance * strength);
 
-            var srcX = centerX + r * dx * maxRadius;
-            var srcY = centerY + r * dy * maxRadius;
+            var sourceX = centerX + mappedRadius * normalizedOffsetX * maxRadius;
+            var sourceY = centerY + mappedRadius * normalizedOffsetY * maxRadius;
 
-			if (!image.hasPixel(srcX, srcY)) return;
-            var color = image.getFloatingPixel(srcX, srcY);
+			if (!image.hasPixel(sourceX, sourceY)) return;
+            var color = image.getFloatingPixel(sourceX, sourceY);
             processed.setPixel(x, y, color);
 		});
 
@@ -529,17 +529,17 @@ class Vision {
 		processed.copyViewFrom(image);
 
 		image.forEachPixelInView((x, y, color) -> {
-			var dx = (x - centerX) / maxRadius;
-            var dy = (y - centerY) / maxRadius;
-            var distance = Math.sqrt(dx * dx + dy * dy);
+			var normalizedOffsetX = (x - centerX) / maxRadius;
+            var normalizedOffsetY = (y - centerY) / maxRadius;
+            var distance = Math.sqrt(normalizedOffsetX * normalizedOffsetX + normalizedOffsetY * normalizedOffsetY);
 
-			var r = Math.pow(distance, distance * strength);
+			var mappedRadius = Math.pow(distance, distance * strength);
 
-            var srcX = centerX + r * dx * maxRadius;
-            var srcY = centerY + r * dy * maxRadius;
+            var sourceX = centerX + mappedRadius * normalizedOffsetX * maxRadius;
+            var sourceY = centerY + mappedRadius * normalizedOffsetY * maxRadius;
 
-			if (!image.hasPixel(srcX, srcY)) return;
-            var color = image.getFloatingPixel(srcX, srcY);
+			if (!image.hasPixel(sourceX, sourceY)) return;
+            var color = image.getFloatingPixel(sourceX, sourceY);
             processed.setPixel(x, y, color);
 		});
 
@@ -592,26 +592,26 @@ class Vision {
 			centerY = image.height / 2;
 		var maxRadius = Math.min(centerX, centerY);
 		var maxDistance = {
-			var dx = (image.width - centerX) / maxRadius;
-			var dy = (image.height - centerY) / maxRadius;
-			Math.sqrt(dx * dx + dy * dy);
+			var normalizedOffsetX = (image.width - centerX) / maxRadius;
+			var normalizedOffsetY = (image.height - centerY) / maxRadius;
+			Math.sqrt(normalizedOffsetX * normalizedOffsetX + normalizedOffsetY * normalizedOffsetY);
 		};
 		var processed = new Image(image.width, image.height);
 		processed.copyViewFrom(image);
 
 		image.forEachPixelInView((x, y, color) -> {
-			var dx = (x - centerX) / maxRadius;
-            var dy = (y - centerY) / maxRadius;
-            var distance = Math.sqrt(dx * dx + dy * dy);
+			var normalizedOffsetX = (x - centerX) / maxRadius;
+            var normalizedOffsetY = (y - centerY) / maxRadius;
+            var distance = Math.sqrt(normalizedOffsetX * normalizedOffsetX + normalizedOffsetY * normalizedOffsetY);
 			var strength = (-distance + maxDistance / 2) * amplitude;
 
-			var r = Math.pow(distance, distance * strength);
+			var mappedRadius = Math.pow(distance, distance * strength);
 
-            var srcX = centerX + r * dx * maxRadius;
-            var srcY = centerY + r * dy * maxRadius;
+            var sourceX = centerX + mappedRadius * normalizedOffsetX * maxRadius;
+            var sourceY = centerY + mappedRadius * normalizedOffsetY * maxRadius;
 
-			if (!image.hasPixel(srcX, srcY)) return;
-            var color = image.getFloatingPixel(srcX, srcY);
+			if (!image.hasPixel(sourceX, sourceY)) return;
+            var color = image.getFloatingPixel(sourceX, sourceY);
             processed.setPixel(x, y, color);
 		});
 
@@ -987,33 +987,39 @@ class Vision {
 	}
 
 	/**
-		Applies an affine `Transform2D` and returns a new image. Defaults to the
-		identity transform and `RESIZE` expansion.
+		Maps two-dimensional coordinates into a new raster using an affine transform.
+		The transform must have a constant nonzero homogeneous denominator. Its corner
+		coordinates determine the candidate output dimensions. The expansion mode chooses
+		how those dimensions combine with the original size. The method walks fractional
+		source coordinates, samples their colors, and rounds the mapped destination.
 
-		`originPoint` overrides `originMode`, which defaults to `CENTER`.
-		Throws if the transform has a nonconstant or zero homogeneous denominator.
-		Use `Transform2D.fromMatrix` to supply custom coefficients.
+		@param image Source raster.
+		@param matrix Coordinate map. Null uses the identity.
+		@param expansionMode Policy for retaining, growing or shrinking the canvas.
+		@param originPoint Custom pivot. When supplied, overrides originMode.
+		@param originMode Preset pivot position, defaulting to the center.
+		@return A new raster with the mapped pixels.
 	**/
 	public static function affineTransform(image:Image, ?matrix:Transform2D, expansionMode:ImageExpansionMode = RESIZE, ?originPoint:Point2D, ?originMode:TransformationMatrixOrigination = CENTER):Image {
 		if (matrix == null) matrix = Transform2D.identity();
 		if (!matrix.isAffine()) throw new VisionException("An affine transform requires a constant nonzero homogeneous denominator.", "Transform Error");
-		// Get the max values for bounds expansion
-		var mix = MathTools.POSITIVE_INFINITY, max = MathTools.NEGATIVE_INFINITY, miy = MathTools.POSITIVE_INFINITY, may = MathTools.NEGATIVE_INFINITY;
+		// Get the maximumX values for bounds expansion
+		var minimumX = MathTools.POSITIVE_INFINITY, maximumX = MathTools.NEGATIVE_INFINITY, minimumY = MathTools.POSITIVE_INFINITY, maximumY = MathTools.NEGATIVE_INFINITY;
 		for (corner in [new Point2D(0, 0), new Point2D(0, image.height - 1), new Point2D(image.width - 1, 0), new Point2D(image.width - 1, image.height - 1)]) {
-			var c = matrix.apply(corner);
-			if (c.x > max) max = c.x;
-			if (c.x < mix) mix = c.x;
-			if (c.y > may) may = c.y;
-			if (c.y < miy) miy = c.y;
+			var mappedCorner = matrix.apply(corner);
+			if (mappedCorner.x > maximumX) maximumX = mappedCorner.x;
+			if (mappedCorner.x < minimumX) minimumX = mappedCorner.x;
+			if (mappedCorner.y > maximumY) maximumY = mappedCorner.y;
+			if (mappedCorner.y < minimumY) minimumY = mappedCorner.y;
 		}
 		
-		var img = switch expansionMode {
+		var transformedImage = switch expansionMode {
 			case SAME_SIZE: new Image(image.width, image.height);
-			case EXPAND: new Image(Math.max(image.width, max - mix.min(0) + 1).floor(), Math.max(image.height, may - miy.min(0) + 1).floor());
-			case SHRINK: new Image(Math.min(image.width, max - mix + 1).floor(), Math.min(image.height, may - miy + 1).floor());
-			case RESIZE: new Image((max - mix.min(0) + 1).floor(), (may - miy.min(0) + 1).floor());
+			case EXPAND: new Image(Math.max(image.width, maximumX - minimumX.min(0) + 1).floor(), Math.max(image.height, maximumY - minimumY.min(0) + 1).floor());
+			case SHRINK: new Image(Math.min(image.width, maximumX - minimumX + 1).floor(), Math.min(image.height, maximumY - minimumY + 1).floor());
+			case RESIZE: new Image((maximumX - minimumX.min(0) + 1).floor(), (maximumY - minimumY.min(0) + 1).floor());
 		}
-		var ratioX = image.width / (max - mix + 1), ratioY = image.height / (may - miy + 1);
+		var sourceStepX = image.width / (maximumX - minimumX + 1), sourceStepY = image.height / (maximumY - minimumY + 1);
 
 		var offset = originPoint != null ? originPoint : switch (originMode) {
 			case TOP_LEFT: new Point2D(0, 0);
@@ -1031,65 +1037,72 @@ class Vision {
 		while (x < image.width) {
 			while(y < image.height) {
 				// Center x & y so matrix positions make sense
-				var coords = matrix.apply(new Point2D(x - offset.x, y - offset.y));
-				coords.x += offset.x * (1 / ratioX);
-				coords.y += offset.y * (1 / ratioY);
+				var destinationPoint = matrix.apply(new Point2D(x - offset.x, y - offset.y));
+				destinationPoint.x += offset.x * (1 / sourceStepX);
+				destinationPoint.y += offset.y * (1 / sourceStepY);
 				// Translate coordinates back to their original position
-				img.setSafePixel(coords.x.round(), coords.y.round(), image.getFloatingPixel(x, y));
-				y += ratioY;
+				transformedImage.setSafePixel(destinationPoint.x.round(), destinationPoint.y.round(), image.getFloatingPixel(x, y));
+				y += sourceStepY;
 			}
-			x += ratioX;
+			x += sourceStepX;
 			y = 0;
 		}
 
-		return img;
+		return transformedImage;
 	}
 
 	/**
-		Applies a projective `Transform2D` and returns a new image. Defaults to
-		the identity transform and `RESIZE` expansion. The source image must
-		map to finite coordinates without crossing the projective horizon.
+		Maps a raster through a homogeneous transform with perspective division.
+		The projected source corners determine the candidate output bounds. A change
+		in denominator sign across the corners indicates that the source crosses the
+		projective horizon, which raises VisionException. Fractional source samples are
+		mapped forward to rounded output positions.
+
+		@param image Source raster.
+		@param matrix Coordinate map. Null uses the identity.
+		@param expansionMode Policy for retaining, growing or shrinking the canvas.
+		@return A new raster with the mapped pixels.
 	**/
 	public static function projectiveTransform(image:Image, ?matrix:Transform2D, expansionMode:ImageExpansionMode = RESIZE):Image {
 
 		if (matrix == null) matrix = Transform2D.identity();
-		// Get the max values for bounds expansion
-		var mix = MathTools.POSITIVE_INFINITY, max = MathTools.NEGATIVE_INFINITY, miy = MathTools.POSITIVE_INFINITY, may = MathTools.NEGATIVE_INFINITY,
-			miz = MathTools.POSITIVE_INFINITY, maz = MathTools.NEGATIVE_INFINITY;
+		// Get the maximumX values for bounds expansion
+		var minimumX = MathTools.POSITIVE_INFINITY, maximumX = MathTools.NEGATIVE_INFINITY, minimumY = MathTools.POSITIVE_INFINITY, maximumY = MathTools.NEGATIVE_INFINITY,
+			minimumDepth = MathTools.POSITIVE_INFINITY, maximumDepth = MathTools.NEGATIVE_INFINITY;
 		for (corner in [new Point3D(0, 0, 1), new Point3D(0, image.height - 1, 1), new Point3D(image.width - 1, 0, 1), new Point3D(image.width - 1, image.height - 1, 1)]) {
 			var homogeneous = matrix.applyHomogeneous(corner);
-			var c = Transform2D.project(homogeneous);
-			if (c.x > max) max = c.x;
-			if (c.x < mix) mix = c.x;
-			if (c.y > may) may = c.y;
-			if (c.y < miy) miy = c.y;
-			if (homogeneous.z > maz) maz = homogeneous.z;
-			if (homogeneous.z < miz) miz = homogeneous.z;
+			var mappedCorner = Transform2D.project(homogeneous);
+			if (mappedCorner.x > maximumX) maximumX = mappedCorner.x;
+			if (mappedCorner.x < minimumX) minimumX = mappedCorner.x;
+			if (mappedCorner.y > maximumY) maximumY = mappedCorner.y;
+			if (mappedCorner.y < minimumY) minimumY = mappedCorner.y;
+			if (homogeneous.z > maximumDepth) maximumDepth = homogeneous.z;
+			if (homogeneous.z < minimumDepth) minimumDepth = homogeneous.z;
 		}
-		if (miz < 0 && maz > 0)
+		if (minimumDepth < 0 && maximumDepth > 0)
 			throw new VisionException("The image crosses the projective horizon.", "Transform Error");
-		var img = switch expansionMode {
+		var transformedImage = switch expansionMode {
 			case SAME_SIZE: new Image(image.width, image.height);
-			case EXPAND: new Image(Math.max(image.width, max - mix.min(0) + 1).floor(), Math.max(image.height, may - miy.min(0) + 1).floor());
-			case SHRINK: new Image(Math.min(image.width, max - mix + 1).floor(), Math.min(image.height, may - miy + 1).floor());
-			case RESIZE: new Image((max - mix.min(0) + 1).floor(), (may - miy.min(0) + 1).floor());
+			case EXPAND: new Image(Math.max(image.width, maximumX - minimumX.min(0) + 1).floor(), Math.max(image.height, maximumY - minimumY.min(0) + 1).floor());
+			case SHRINK: new Image(Math.min(image.width, maximumX - minimumX + 1).floor(), Math.min(image.height, maximumY - minimumY + 1).floor());
+			case RESIZE: new Image((maximumX - minimumX.min(0) + 1).floor(), (maximumY - minimumY.min(0) + 1).floor());
 		}
-		var ratioX = image.width / (max - mix.min(0) + 1), ratioY = image.height / (may - miy.min(0) + 1);
+		var sourceStepX = image.width / (maximumX - minimumX.min(0) + 1), sourceStepY = image.height / (maximumY - minimumY.min(0) + 1);
 		var x = 0., y = 0.;
 		while (x < image.width) {
 			while(y < image.height) {
 				// Center x & y so matrix positions make sense
-				var coords = matrix.apply(new Point2D(x, y));
+				var destinationPoint = matrix.apply(new Point2D(x, y));
 				// Translate coordinates back to their original position
-				img.setSafePixel(coords.x.round(), coords.y.round(), image.getFloatingPixel(x, y));
-				y += ratioY;
+				transformedImage.setSafePixel(destinationPoint.x.round(), destinationPoint.y.round(), image.getFloatingPixel(x, y));
+				y += sourceStepY;
 			}
-			x += ratioX;
+			x += sourceStepX;
 			y = 0;
 		}
 
-		// Interpolate missing pixels, using bilinear interpolation. pixel radius is chosen by the ratio of the distance from `mix to max` to width, same for height.
-		return img;
+		// Source samples are interpolated before they are mapped to destination pixels.
+		return transformedImage;
 	}
 
 	/**

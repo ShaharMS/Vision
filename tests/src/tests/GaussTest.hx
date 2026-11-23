@@ -12,10 +12,16 @@ import vision.ds.Color;
 import vision.ds.Image;
 import vision.exceptions.InvalidGaussianKernelSize;
 
+/**
+	Gaussian normalization, window validation and image blur output.
+**/
 @:access(vision.algorithms.Gauss)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class GaussTest extends utest.Test {
+	/**
+		Sums every weight in the two-dimensional kernel.
+	**/
 	function sumArray2D(kernel:Array2D<Float>):Float {
 		var sum = 0.0;
 		for (value in kernel.inner) {

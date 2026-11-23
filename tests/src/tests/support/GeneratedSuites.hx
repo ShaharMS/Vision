@@ -3,7 +3,13 @@ package tests.support;
 import utest.Runner;
 import tests.*;
 
+/**
+	Registration list for test cases shared with the generated suite arrangement.
+**/
 class GeneratedSuites {
+	/**
+		Adds supported suites to the runner when the supplied name filter accepts them.
+	**/
 	public static function addCases(runner:Runner, includeTest:String->Bool):Void {
 		#if vision_browser_tests
 		if (includeTest("TextDrawingTest")) runner.addCase(new TextDrawingTest());

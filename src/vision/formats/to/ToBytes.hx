@@ -21,6 +21,7 @@ import vision.ds.ImageAnimation;
 @:access(vision.ds.Image)
 @:noCompletion class ToBytes {
     
+    /** Creates the conversion entry point exposed by ImageIO. **/
     public function new() {}
 
     /** Writes Vision dimensions and pixels. The active selection is excluded. **/

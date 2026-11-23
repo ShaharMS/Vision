@@ -21,11 +21,13 @@ struct Pool {
 };
 
 struct Grid { size_t x, y, z; };
+/// Owns the native pixel allocation and records its raster dimensions.
 struct Buffer {
     id object;
     int width, height;
 };
 
+/// Owns the shared Metal device, compute pipeline, and serialized command submission state.
 struct Device {
     id hardware = nullptr, queue = nullptr, pipeline = nullptr;
     std::mutex mutex;
@@ -122,8 +124,11 @@ struct Device {
     }
 };
 
+/// Accesses the shared native device and its command submission state.
 inline Device& device() { static auto instance = new Device(); return *instance; }
+/// Reports whether the device completed initialization.
 inline bool available() { return device().queue && device().pipeline; }
+/// Returns the count of image readbacks recorded by the device.
 inline int readbackCount() { return device().readbacks.load(); }
 inline bool hardware() { return available(); }
 inline const char* adapterName() {
@@ -135,28 +140,34 @@ inline const char* adapterName() {
     }();
     return name.c_str();
 }
+/// Allocates storage for the requested raster dimensions.
 inline Buffer* allocate(int width, int height) {
     if (!available() || width <= 0 || height <= 0) return nullptr;
     const auto bytes = size_t(width) * height * 4;
     auto object = send<id>(device().hardware, "newBufferWithLength:options:", bytes, size_t(0));
     return object ? new Buffer{object, width, height} : nullptr;
 }
+/// Frees the native raster and its associated allocation.
 inline void release(Buffer* buffer) {
     if (!buffer) return;
     send(buffer->object, "release");
     delete buffer;
 }
+/// Creates a native raster and initializes it from packed ARGB bytes.
 inline Buffer* upload(int width, int height, const unsigned char* bytes) {
     auto buffer = allocate(width, height);
     if (buffer) std::memcpy(send<void*>(buffer->object, "contents"), bytes, size_t(width)*height*4);
     return buffer;
 }
+/// Copies the current native raster into a CPU byte buffer.
 inline bool download(Buffer* buffer, unsigned char* bytes) {
     if (!buffer) return false;
     std::memcpy(bytes, send<void*>(buffer->object, "contents"), size_t(buffer->width)*buffer->height*4);
     ++device().readbacks;
     return true;
 }
+/// Encodes one compute pass using the packed parameters and optional selection mask.
+/// Preserves unselected pixels in separate output storage by blitting before dispatch.
 inline bool dispatch(Buffer* source, Buffer* result, int width, int height, int mode, int value, double stepX, double stepY,
         int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights, const unsigned char* regionBytes = nullptr, Buffer* mask = nullptr) {
     const int* region = reinterpret_cast<const int*>(regionBytes);
@@ -205,6 +216,7 @@ inline bool dispatch(Buffer* source, Buffer* result, int width, int height, int 
     send(commands, "waitUntilCompleted");
     return send<size_t>(commands, "status") == 4;
 }
+/// Runs the selected filter, reusing a writable resource for eligible selected point operations.
 inline Buffer* filter(Buffer* source, int width, int height, int mode, int value, double stepX, double stepY,
         int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights,
         const unsigned char* regionBytes = nullptr, Buffer* mask = nullptr) {
@@ -216,6 +228,7 @@ inline Buffer* filter(Buffer* source, int width, int height, int mode, int value
     if (!inPlace) release(result);
     return nullptr;
 }
+/// Alpha-blends a source raster into the target at the specified pixel offset.
 inline bool composite(Buffer* target, Buffer* source, int x, int y, bool invert) {
     return target && dispatch(source, target, target->width, target->height, 10,
         invert ? 1 : 0, 0, 0, 0, 0, x, y, 0, 0, nullptr);

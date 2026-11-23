@@ -23,6 +23,9 @@ import vision.native.linux.VulkanScreenBackend;
 **/
 @:forward(setBounds, clear, draw, drawInverted, capture, setWindowMode, processEvents, dispose, hasWindow)
 abstract ScreenBackend(ScreenDriver) {
+	/**
+		Chooses the platform driver at construction. Offscreen mode always uses the CPU driver, as do targets without a supported presentation surface.
+	**/
 	public function new(x:Int, y:Int, width:Int, height:Int, options:ScreenOptions) {
 		if (options.offscreen) {
 			this = new CpuScreenBackend(width, height);
@@ -56,14 +59,41 @@ abstract ScreenBackend(ScreenDriver) {
 /** Operations shared by windowed and in-memory screen implementations. **/
 @:noCompletion
 interface ScreenDriver {
+	/**
+		Updates the drawable geometry and retains the overlapping frame pixels.
+	**/
 	function setBounds(x:Int, y:Int, width:Int, height:Int):Void;
+	/**
+		Replaces the whole frame with the supplied color.
+	**/
 	function clear(color:Color):Void;
+	/**
+		Composites an image at the supplied frame coordinate.
+	**/
 	function draw(image:Image, x:Int, y:Int):Void;
+	/**
+		Composites a color-inverted image without mutating the source.
+	**/
 	function drawInverted(image:Image, x:Int, y:Int):Void;
+	/**
+		Returns a separate image containing the current frame.
+	**/
 	function capture():Image;
+	/**
+		Requests a presentation mode and reports whether the driver supports it.
+	**/
 	function setWindowMode(mode:ScreenWindowMode):Bool;
+	/**
+		Processes platform events and returns false when the presentation surface has closed.
+	**/
 	function processEvents():Bool;
+	/**
+		Releases the frame and resources owned by this driver.
+	**/
 	function dispose():Void;
+	/**
+		Reports whether the driver owns a presentation surface.
+	**/
 	function hasWindow():Bool;
 }
 

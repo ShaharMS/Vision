@@ -2,7 +2,13 @@ import hxd.App;
 import vision.formats._internal.images.HeapsBitmap;
 import vision.ds.Image;
 
+/**
+	Smoke test for the pixels and resource reuse of a Vision-backed Heaps bitmap.
+**/
 class HeapsDrawing extends App {
+	/**
+		Creates the texture, checks its initial pixels, updates the source, then checks texture identity and the changed pixel.
+	**/
 	override function init() {
 		final image = new Image(2, 2, 0xFFFF0000);
 		final bitmap = new HeapsBitmap(image, s2d);
@@ -17,6 +23,9 @@ class HeapsDrawing extends App {
 		Sys.exit(0);
 	}
 
+	/**
+		Exits with a named failure if the required invariant is false.
+	**/
 	static function check(condition:Bool, name:String) {
 		if (!condition) {
 			Sys.stderr().writeString('Failed: $name\n');
@@ -24,5 +33,8 @@ class HeapsDrawing extends App {
 		}
 	}
 
+	/**
+		Starts the Heaps application so it can create and test its texture.
+	**/
 	static function main() new HeapsDrawing();
 }

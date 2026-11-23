@@ -5,6 +5,9 @@ import tests.support.ColorAssertions;
 import utest.Assert;
 import vision.ds.Color;
 
+/**
+	Packed channels, color conversions, named colors, arithmetic and color operations.
+**/
 @:access(vision.ds.Color)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
@@ -48,14 +51,23 @@ class ColorTest extends utest.Test {
 		assertColor(Color.fromRGBA(0, 255, 0, 128), Color.fromLinearRGBA(-0.5, 1.5, 0, 0.5));
 	}
 
+	/**
+		Returns the representative channel values used by the color tests.
+	**/
 	function sample():Color {
 		return cast 0x80336699;
 	}
 
+	/**
+		Compares the four expected color channels.
+	**/
 	function assertColor(expected:Color, actual:Color):Void {
 		ColorAssertions.equalsColor(expected.toInt(), actual);
 	}
 
+	/**
+		Checks packed values for a collection of named colors.
+	**/
 	function assertStaticColors(entries:Array<{actual:Color, expected:Int}>):Void {
 		for (entry in entries) {
 			ColorAssertions.equalsColor(entry.expected, entry.actual);

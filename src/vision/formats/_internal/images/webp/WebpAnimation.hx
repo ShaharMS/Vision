@@ -9,11 +9,20 @@ import vision.ds.ImageAnimation.AnimationFrame;
 import vision.exceptions.ImageLoadingFailed;
 import vision.exceptions.ImageSavingFailed;
 
-/** Decodes and encodes animated WebP containers. **/
+/**
+	Encodes and decodes WebP animations. A stored frame may cover only part
+	of the canvas. Decoding places it at its offset using replacement or alpha
+	compositing, snapshots the displayed canvas, then optionally clears that
+	frame’s rectangle before processing the next one. The encoder writes each
+	supplied frame as a full-canvas lossless replacement.
+**/
 @:noCompletion
 class WebpAnimation {
 	static inline var MAX_PIXELS = 32000000;
 
+	/**
+		Decodes the animation and reports container and frame failures as ImageLoadingFailed.
+	**/
 	public static function read(bytes:ByteArray):ImageAnimation {
 		try {
 			return decode(bytes);
@@ -24,8 +33,11 @@ class WebpAnimation {
 		}
 	}
 
+	/**
+		Parses canvas and loopCount metadata, composites each frame in order, and stores independent full-canvas snapshots with their durations.
+	**/
 	static function decode(bytes:ByteArray):ImageAnimation {
-		var width = 0, height = 0, loop = 0;
+		var width = 0, height = 0, loopCount = 0;
 		var background:Color = 0;
 		var canvas:Image = null;
 		final frames:Array<AnimationFrame> = [];
@@ -41,7 +53,7 @@ class WebpAnimation {
 				case "ANIM":
 					if (width == 0 || canvas != null || length != 6) throw WebpContainer.invalid("Invalid WebP animation parameters.");
 					background = new Color(bytes.getInt32(offset));
-					loop = bytes.get(offset + 4) | (bytes.get(offset + 5) << 8);
+					loopCount = bytes.get(offset + 4) | (bytes.get(offset + 5) << 8);
 					canvas = new Image(width, height);
 				case "ANMF":
 					if (canvas == null || length < 16 || (frames.length + 1) * width * 1.0 * height > MAX_PIXELS)
@@ -67,9 +79,12 @@ class WebpAnimation {
 			}
 		});
 		if (frames.length == 0) throw WebpContainer.invalid("Missing WebP animation frames.");
-		return new ImageAnimation(frames, loop, background);
+		return new ImageAnimation(frames, loopCount, background);
 	}
 
+	/**
+		Decodes the frame’s embedded VP8L or VP8 and optional alpha payload. Checks that the decoded size matches the frame rectangle.
+	**/
 	static function decodeFrame(bytes:ByteArray, start:Int, end:Int, width:Int, height:Int):Image {
 		var image:Image = null;
 		var lossy:ByteArray = null;
@@ -93,6 +108,9 @@ class WebpAnimation {
 		return image;
 	}
 
+	/**
+		Encodes the animation to WebP bytes and reports invalid input as ImageSavingFailed.
+	**/
 	public static function write(animation:ImageAnimation):ByteArray {
 		try {
 			return encode(animation);
@@ -103,9 +121,12 @@ class WebpAnimation {
 		}
 	}
 
+	/**
+		Validates dimensions, frame durations and loopCount count before writing the animated RIFF chunks.
+	**/
 	static function encode(animation:ImageAnimation):ByteArray {
 		if (animation.frames.length == 0 || animation.loopCount < 0 || animation.loopCount > 65535)
-			throw new ImageSavingFailed(WEBP, "Invalid animation frame count or loop count.");
+			throw new ImageSavingFailed(WEBP, "Invalid animation frame count or loopCount count.");
 		final first = animation.frames[0].image;
 		final width = first.width, height = first.height;
 		if (width < 1 || height < 1 || width > 16384 || height > 16384 || width * 1.0 * height * animation.frames.length > MAX_PIXELS)
@@ -132,6 +153,9 @@ class WebpAnimation {
 		return WebpContainer.write(payload.getBytes());
 	}
 
+	/**
+		Records feature flags and the canvas dimensions stored one below their actual values.
+	**/
 	static function writeExtendedHeader(output:BytesOutput, width:Int, height:Int, flags:Int):Void {
 		final header = new BytesOutput();
 		header.writeInt32(flags);
@@ -140,20 +164,29 @@ class WebpAnimation {
 		WebpContainer.chunk(output, "VP8X", header.getBytes());
 	}
 
+	/**
+		Composites source over destination using straight alpha. Divides the combined channel contributions by the resulting opacity.
+	**/
 	static function over(source:Color, destination:Color):Color {
 		if (source.alpha == 255) return source;
 		if (source.alpha == 0) return destination;
-		final oldAlpha = destination.alpha * (1 - source.alphaFloat);
-		final alpha = source.alpha + oldAlpha;
-		return Color.fromRGBA(Math.round((source.red * source.alpha + destination.red * oldAlpha) / alpha),
-			Math.round((source.green * source.alpha + destination.green * oldAlpha) / alpha),
-			Math.round((source.blue * source.alpha + destination.blue * oldAlpha) / alpha), Math.round(alpha));
+		final remainingDestinationAlpha = destination.alpha * (1 - source.alphaFloat);
+		final alpha = source.alpha + remainingDestinationAlpha;
+		return Color.fromRGBA(Math.round((source.red * source.alpha + destination.red * remainingDestinationAlpha) / alpha),
+			Math.round((source.green * source.alpha + destination.green * remainingDestinationAlpha) / alpha),
+			Math.round((source.blue * source.alpha + destination.blue * remainingDestinationAlpha) / alpha), Math.round(alpha));
 	}
 
+	/**
+		Reads a little-endian unsigned three-byte value.
+	**/
 	static inline function uint24(bytes:ByteArray, offset:Int):Int {
 		return bytes.get(offset) | (bytes.get(offset + 1) << 8) | (bytes.get(offset + 2) << 16);
 	}
 
+	/**
+		Writes a little-endian unsigned three-byte value.
+	**/
 	static inline function write24(output:BytesOutput, value:Int):Void {
 		output.writeByte(value & 255);
 		output.writeByte((value >>> 8) & 255);

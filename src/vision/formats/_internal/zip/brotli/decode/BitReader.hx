@@ -4,9 +4,11 @@ import vision.formats._internal.zip.brotli.decode.bit_reader.BrotliBitReader;
 import haxe.io.Bytes;
 
 /**
- * ...
- * @author ...
- */
+	Reads Brotli bit fields with their lowest-order bits first. Keep a sliding
+	four-byte window so decoding tables can inspect several bits without reading
+	one byte at a time. A lookahead beyond the end is zero-filled. Boundary checks
+	detect if actual consumption passed the input limit.
+**/
 class BitReader
 {
 //h
@@ -16,6 +18,9 @@ public static var kBitMask:Array<UInt> = [//[BROTLI_MAX_NUM_BIT_READ]
   0, 1, 3, 7, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 16383, 32767,
   65535, 131071, 262143, 524287, 1048575, 2097151, 4194303, 8388607, 16777215
 ];
+/**
+	Returns a mask with the requested number of low bits set.
+**/
 public static function BitMask(n:Int):UInt { return kBitMask[n]; }
 
 /*
@@ -56,6 +61,9 @@ public static inline function BrotliFillBitWindow(br:BrotliBitReader) {
   ShiftBytes32(br);
 }
 
+/**
+	Associates reader state with a bounded byte range and loads its first window.
+**/
 public static function BrotliInitBitReader(br:BrotliBitReader, input:Bytes, start:Int, end:Int) {
   br.input_ = input;
   br.end_ = end;
@@ -77,6 +85,9 @@ public static function BrotliWarmupBitReader(br:BrotliBitReader):Bool {
 
 //238
 /* Reads the specified number of bits from Read Buffer. */
+/**
+	Returns the requested low-order bit field and advances the consumed-bit count.
+**/
 public static function BrotliReadBits(
     br:BrotliBitReader, n_bits:Int):UInt {
   var val:UInt;
@@ -93,6 +104,9 @@ public static function BrotliReadBits(
   return val;
 }
 
+	/**
+		Creates an empty helper. Active reader state lives in BrotliBitReader.
+	**/
 	public function new()
 	{
 

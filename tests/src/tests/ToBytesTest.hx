@@ -13,6 +13,9 @@ import vision.exceptions.ImageSavingFailed;
 import vision.formats.ImageIO;
 import vision.formats.to.ToBytes;
 
+/**
+	Image encoding signatures, round trips and input validation.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ToBytesTest extends utest.Test {

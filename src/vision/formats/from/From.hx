@@ -9,6 +9,7 @@ import vision.native.ImageBackend;
 **/
 @:noCompletion class From {
     
+    /** Creates the conversion entry point exposed by ImageIO. **/
     public function new() {}
 
     /** Creates an image from rows of colors, with the first row determining its width. **/

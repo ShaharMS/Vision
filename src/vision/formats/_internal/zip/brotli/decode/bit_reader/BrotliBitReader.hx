@@ -3,13 +3,7 @@ package vision.formats._internal.zip.brotli.decode.bit_reader;
 import haxe.io.Bytes;
 
 /**
-	Reads bits LSB first straight out of the input.
-
-	The decoder is only ever handed a whole stream, so this reads it where it
-	lies, not through an 8 KB ring and a callback as the C reference does:
-	`val_` holds the four bytes before `pos_`, of which `bit_pos_` bits are
-	spent. Bytes past the end read as zero, and `BrotliReadMoreInput` says
-	when a read went past it.
+	Mutable low-bit-first input state. The four-byte lookahead value holds bytes before the next input index, and a bit offset tracks which bits are spent.
 **/
 class BrotliBitReader {
 	public var val_:UInt; /* pre-fetched bits */
@@ -20,5 +14,8 @@ class BrotliBitReader {
 	public var input_:Bytes;
 	public var end_:Int;
 
+	/**
+		Creates reader state to be initialized with a stream.
+	**/
 	public function new() {}
 }

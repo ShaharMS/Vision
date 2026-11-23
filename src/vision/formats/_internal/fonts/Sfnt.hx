@@ -5,6 +5,9 @@ import vision.exceptions.FontLoadingError;
 /** Reads the table directory shared by TrueType and OpenType font files. **/
 @:noCompletion
 class Sfnt {
+	/**
+		Reads table tags, offsets and lengths, then returns checked table slices keyed by tag. Rejects duplicate tags and excessive aggregate table size.
+	**/
 	public static function read(source:FontTable, family:String):Map<String, FontTable> {
 		final count = source.u16(4);
 		final tables = new Map<String, FontTable>();

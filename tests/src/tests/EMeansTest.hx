@@ -8,6 +8,9 @@ import vision.Vision;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Distinct-color grouping and a one-color posterization case.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class EMeansTest extends utest.Test {

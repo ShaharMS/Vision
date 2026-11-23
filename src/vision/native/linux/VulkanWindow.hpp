@@ -2,6 +2,7 @@
 #include "VulkanDevice.hpp"
 
 namespace vision_vulkan {
+/// Interface for platform window geometry, events and Vulkan surface creation.
 struct WindowSystem {
     bool mapped = false, closed = false, repaint = false;
 
@@ -28,6 +29,7 @@ struct WindowSystem {
 #endif
 
 namespace vision_vulkan {
+/// Pairs a platform window with its Vulkan surface, swapchain and presentation synchronization objects.
 struct Window {
     std::unique_ptr<WindowSystem> platform;
     VkSurfaceKHR surface = VK_NULL_HANDLE;
@@ -45,6 +47,7 @@ struct Window {
         if (acquired) vkDestroySemaphore(device().logical, acquired, nullptr);
     }
 
+    /// Releases swapchain-dependent resources and the current Vulkan surface.
     void resetSurface() {
         auto& gpu = device();
         for (auto signal : rendered) if (signal) vkDestroySemaphore(gpu.logical, signal, nullptr);
@@ -56,6 +59,7 @@ struct Window {
         extent = {};
     }
 
+    /// Creates the surface and checks that the selected queue can present to it.
     bool startSurface() {
         auto& gpu = device();
         surface = platform->createSurface(gpu.instance);
@@ -76,6 +80,7 @@ struct Window {
         return true;
     }
 
+    /// Rebuilds the swapchain for the requested extent using the surface capabilities.
     bool resize(VkExtent2D drawable) {
         auto& gpu = device();
         VkSurfaceCapabilitiesKHR caps;
@@ -128,6 +133,7 @@ struct Window {
     }
 };
 
+/// Selects a compiled window system from the current session, opens it, and initializes its Vulkan surface.
 inline Window* openWindow(int x, int y, int width, int height, bool visible) {
     auto& gpu = device();
     if (!available() || !gpu.presentation) return nullptr;
@@ -151,30 +157,39 @@ inline Window* openWindow(int x, int y, int width, int height, bool visible) {
     return window.release();
 }
 
+/// Destroys the window and releases its Vulkan resources.
 inline void closeWindow(Window* window) { delete window; }
+/// Requests closure through the active window system.
 inline void requestClose(Window* window) { window->platform->requestClose(); }
+/// Processes native events and reports whether the window remains open.
 inline bool pollWindow(Window* window) { return window->platform->poll(); }
+/// Returns the name of the active window system.
 inline const char* windowSystem(Window* window) { return window->platform->name(); }
+/// Compares the allocated swapchain extent to the expected size.
 inline bool swapchainSizeMatches(Window* window, int width, int height) {
     return window->swapchain && window->extent.width == uint32_t(width) && window->extent.height == uint32_t(height);
 }
 
+/// Consumes or detects the native request to refresh presentation.
 inline bool needsRepaint(Window* window) {
     const bool repaint = window->platform->repaint;
     window->platform->repaint = false;
     return repaint && window->platform->mapped;
 }
 
+/// Updates native window bounds and the drawable resources.
 inline bool setBounds(Window* window, int x, int y, int width, int height) {
     return !window->platform->closed && window->platform->setBounds(x, y, width, height);
 }
 
+/// Requests a platform mode change and updates resources when remapping is needed.
 inline bool setWindowMode(Window* window, int mode) {
     if (window->platform->closed) return false;
     if (mode != 1 && window->platform->needsRemap()) window->resetSurface();
     return window->platform->setMode(mode);
 }
 
+/// Acquires a swapchain image, converts the frame into its layout, and presents it. Handles changes that invalidate the swapchain.
 inline bool present(Window* window, Buffer* frame) {
     auto& gpu = device();
     if (!window || !frame || window->platform->closed) return false;

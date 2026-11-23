@@ -8,28 +8,28 @@ From repo root:
 
 - Run all targets:
 
-  haxe tests/ci/local-ci.hxml --
+  haxe tests/ci/local-ci.hxml
 
 - Run specific targets:
 
-  haxe tests/ci/local-ci.hxml -- --targets=interp,js,neko
+  haxe -cp tests/ci --run LocalCi --targets=interp,js,neko
 
-- If your Haxe build doesn't accept `--` with `--interp`, you can use env vars instead:
+- Environment variables can also configure the HXML entry point. For example, in a Windows command prompt:
 
   set VISION_CI_TARGETS=php
   haxe tests/ci/local-ci.hxml
 
 - Compile only:
 
-  haxe tests/ci/local-ci.hxml -- --compile-only
+  haxe -cp tests/ci --run LocalCi --compile-only
 
 - Run only (assumes outputs already built):
 
-  haxe tests/ci/local-ci.hxml -- --run-only
+  haxe -cp tests/ci --run LocalCi --run-only
 
 - Skip haxelib installs:
 
-  haxe tests/ci/local-ci.hxml -- --skip-install
+  haxe -cp tests/ci --run LocalCi --skip-install
 
 ## Notes
 

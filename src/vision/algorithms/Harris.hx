@@ -42,7 +42,7 @@ class Harris {
 		│ IₓIᵧ Iᵧ²  │
 		└             ┘
 
-		score = det(M) − k × trace(M)²
+		score = determinant(M) − k × trace(M)²
 		```
 	**/
 	public static function computeResponse(image:Image, ?options:HarrisResponseOptions):Matrix2D {
@@ -54,10 +54,10 @@ class Harris {
 		var gradientX = convolveSeparable(intensity, derivativeKernel, smoothingKernel);
 		var gradientY = convolveSeparable(intensity, smoothingKernel, derivativeKernel);
 		var windowKernel = createWindowKernel(resolvedOptions.blockSize, resolvedOptions.useGaussianWindow);
-		var sumIx2 = convolveSeparable(squareMatrix(gradientX), windowKernel, windowKernel);
-		var sumIy2 = convolveSeparable(squareMatrix(gradientY), windowKernel, windowKernel);
-		var sumIxIy = convolveSeparable(multiplyMatrices(gradientX, gradientY), windowKernel, windowKernel);
-		return createHarrisScores(sumIx2, sumIy2, sumIxIy, resolvedOptions.k);
+		var windowedHorizontalSquares = convolveSeparable(squareMatrix(gradientX), windowKernel, windowKernel);
+		var windowedVerticalSquares = convolveSeparable(squareMatrix(gradientY), windowKernel, windowKernel);
+		var windowedGradientProducts = convolveSeparable(multiplyMatrices(gradientX, gradientY), windowKernel, windowKernel);
+		return createHarrisScores(windowedHorizontalSquares, windowedVerticalSquares, windowedGradientProducts, resolvedOptions.k);
 	}
 
 	/**
@@ -299,13 +299,13 @@ class Harris {
 		The response starts explicitly filled with zero, which keeps the result portable even
 		on targets whose default array entries are `null`; every score is then written below.
 	**/
-	static function createHarrisScores(sumIx2:Matrix2D, sumIy2:Matrix2D, sumIxIy:Matrix2D, k:Float):Matrix2D {
-		var response = new Matrix2D(sumIx2.width, sumIx2.height, 0);
+	static function createHarrisScores(windowedHorizontalSquares:Matrix2D, windowedVerticalSquares:Matrix2D, windowedGradientProducts:Matrix2D, k:Float):Matrix2D {
+		var response = new Matrix2D(windowedHorizontalSquares.width, windowedHorizontalSquares.height, 0);
 		for (y in 0...response.height) {
 			for (x in 0...response.width) {
-				var det = sumIx2.get(x, y) * sumIy2.get(x, y) - sumIxIy.get(x, y) * sumIxIy.get(x, y);
-				var trace = sumIx2.get(x, y) + sumIy2.get(x, y);
-				response.set(x, y, det - k * trace * trace);
+				var determinant = windowedHorizontalSquares.get(x, y) * windowedVerticalSquares.get(x, y) - windowedGradientProducts.get(x, y) * windowedGradientProducts.get(x, y);
+				var trace = windowedHorizontalSquares.get(x, y) + windowedVerticalSquares.get(x, y);
+				response.set(x, y, determinant - k * trace * trace);
 			}
 		}
 		return response;
