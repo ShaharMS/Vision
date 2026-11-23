@@ -3,14 +3,13 @@ package tests;
 import tests.support.ManualFixtures;
 import utest.Assert;
 import vision.ds.ImageView;
-import vision.ds.ImageViewShape;
 
 @:access(vision.ds.ImageView)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ImageViewTest extends utest.Test {
 	function createView():ImageView {
-		return ManualFixtures.rectangleView(2, 3, 4, 5, ImageViewShape.ELLIPSE);
+		return ImageView.ellipse(2, 3, 4, 5);
 	}
 
 	@:visionTestId("vision.ds.ImageView.x#default")
@@ -41,19 +40,12 @@ class ImageViewTest extends utest.Test {
 		Assert.equals(5, createView().height);
 	}
 
-	@:visionTestId("vision.ds.ImageView.shape#default")
-	@:visionMaturity("semantic")
-	@:visionLifecycle("active")
-	function test_shape__default() {
-		Assert.equals(ImageViewShape.ELLIPSE, createView().shape);
-	}
-
 	@:visionTestId("vision.ds.ImageView.toString#default")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_toString__default() {
 		var instance = createView();
-		Assert.equals('{shape: ${instance.shape}, x: 2, y: 3, width: 4, height: 5}', instance.toString());
+		Assert.equals('ImageView(2, 3, 4, 5)', instance.toString());
 	}
 
 }

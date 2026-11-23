@@ -1,5 +1,7 @@
 package vision.algorithms;
 
+using vision.tools.ImageTools;
+
 import vision.ds.Color;
 import vision.ds.Image;
 import vision.tools.MathTools.*;

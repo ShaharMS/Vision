@@ -29,7 +29,7 @@ class FormatImageExporter {
 			#if lua
 			var data = buildPngDataWithoutNativeDeflate(image);
 			#else
-			var data = PngTools.build32ARGB(image.width, image.height, image.underlying.sub(Image.OFFSET, image.underlying.length - Image.OFFSET));
+			var data = PngTools.build32ARGB(image.width, image.height, image.exportToBytes());
 			#end
 			writer.write(data);
 			return output.getBytes();
@@ -48,9 +48,9 @@ class FormatImageExporter {
 	**/
 	static function buildPngDataWithoutNativeDeflate(image:Image):Data {
 		var scanlines = haxe.io.Bytes.alloc(image.width * image.height * 4 + image.height);
-		var source = image.underlying;
+		var source = image.exportToBytes();
 		var writeIndex = 0;
-		var readIndex = Image.OFFSET;
+		var readIndex = 0;
 		for (_ in 0...image.height) {
 			scanlines.set(writeIndex++, 0);
 			for (_ in 0...image.width) {
@@ -126,7 +126,7 @@ class FormatImageExporter {
         try {
             var output = new BytesOutput();
             var writer = new BmpWriter(output);
-            var data = BmpTools.buildFromARGB(image.width, image.height, image.underlying.sub(Image.OFFSET, image.underlying.length - Image.OFFSET));
+            var data = BmpTools.buildFromARGB(image.width, image.height, image.exportToBytes());
             writer.write(data);
             return output.getBytes();
         } catch (e) {

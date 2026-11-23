@@ -4,7 +4,6 @@ package vision.native.browser;
 import js.lib.Uint8Array;
 import vision.ds.ByteArray;
 import vision.ds.Image;
-import vision.native.ImageBackend;
 
 @:noCompletion
 class BrowserPixels {
@@ -16,10 +15,10 @@ class BrowserPixels {
 	public function new() {}
 
 	public function update(image:Image, width:Int, height:Int):Bool {
-		return updatePacked(image.backend().readPixels(), width, height);
+		return updatePacked(image.backend().readPixels(), width, height, 0);
 	}
 
-	public function updatePacked(argb:ByteArray, width:Int, height:Int):Bool {
+	public function updatePacked(argb:ByteArray, width:Int, height:Int, offset:Int):Bool {
 		final length = width * height * 4;
 		var changed = this.width != width || this.height != height;
 		this.width = width;
@@ -29,7 +28,7 @@ class BrowserPixels {
 		// Image.underlying exposes writable bytes. Compare the actual data on each draw.
 		var index = 0;
 		while (index < length) {
-			final start = ImageBackend.PIXEL_OFFSET + index;
+			final start = offset + index;
 			final r = argb[start + 1];
 			final g = argb[start + 2];
 			final b = argb[start + 3];

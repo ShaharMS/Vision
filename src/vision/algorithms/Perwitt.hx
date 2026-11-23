@@ -1,7 +1,6 @@
 package vision.algorithms;
 
 import vision.ds.Color;
-import vision.tools.ImageTools;
 import vision.ds.Image;
 import haxe.ds.Vector;
 
@@ -17,17 +16,22 @@ class Perwitt {
 		var maxGradient = 0;
 		var gradients = new Vector<Int>(image.width * image.height);
 
+		inline function grayAt(x:Int, y:Int):Int {
+			var color = image.getSafePixel(x, y);
+			return color.grayscale(#if vision_better_grayscale false #else true #end, true).red;
+		}
+
 		for (i in 0...image.width) {
 			for (j in 0...image.height) {
-				final pos00 = ImageTools.grayscalePixel(image.getSafePixel(i - 1, j - 1)).red;
-				final pos01 = ImageTools.grayscalePixel(image.getSafePixel(i - 1, j)).red;
-				final pos02 = ImageTools.grayscalePixel(image.getSafePixel(i - 1, j + 1)).red;
-				final pos10 = ImageTools.grayscalePixel(image.getSafePixel(i, j - 1)).red;
-				final pos11 = ImageTools.grayscalePixel(image.getSafePixel(i, j)).red;
-				final pos12 = ImageTools.grayscalePixel(image.getSafePixel(i, j + 1)).red;
-				final pos20 = ImageTools.grayscalePixel(image.getSafePixel(i + 1, j - 1)).red;
-				final pos21 = ImageTools.grayscalePixel(image.getSafePixel(i + 1, j)).red;
-				final pos22 = ImageTools.grayscalePixel(image.getSafePixel(i + 1, j + 1)).red;
+				final pos00 = grayAt(i - 1, j - 1);
+				final pos01 = grayAt(i - 1, j);
+				final pos02 = grayAt(i - 1, j + 1);
+				final pos10 = grayAt(i, j - 1);
+				final pos11 = grayAt(i, j);
+				final pos12 = grayAt(i, j + 1);
+				final pos20 = grayAt(i + 1, j - 1);
+				final pos21 = grayAt(i + 1, j);
+				final pos22 = grayAt(i + 1, j + 1);
 
 				final gx = ((-1 * pos00) + (0 * pos01) + (1 * pos02)) + ((-2 * pos10) + (0 * pos11) + (2 * pos12)) + ((-1 * pos20) + (0 * pos21) + (1 * pos22));
 				final gy = ((-1 * pos00) + (-2 * pos01) + (-1 * pos02)) + ((0 * pos10) + (0 * pos11) + (0 * pos12)) + ((1 * pos20) + (2 * pos21) + (1 * pos22));

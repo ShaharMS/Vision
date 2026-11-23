@@ -1,11 +1,20 @@
 package vision.formats.from;
 
+import vision.ds.Color;
+import vision.ds.Image;
+import vision.native.ImageBackend;
+
 /**
     A container class for image loader types
 **/
 @:noCompletion class From {
     
     public function new() {}
+
+    /** Creates an image from rows of colors, with the first row determining its width. **/
+    public inline function colorRows(rows:Array<Array<Color>>):Image {
+        return cast ImageBackend.fromColors(rows);
+    }
 
     /**
         Load an image from bytes

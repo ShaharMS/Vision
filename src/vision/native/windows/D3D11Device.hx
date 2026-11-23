@@ -19,7 +19,7 @@ extern class D3D11Device {
 	static function upload(width:Int, height:Int, bytes:cpp.RawConstPointer<UInt8>):Star<D3D11Texture>;
 	static function download(texture:Star<D3D11Texture>, bytes:cpp.RawPointer<UInt8>):Bool;
 	static function filter(texture:Star<D3D11Texture>, width:Int, height:Int, mode:Int, value:Int, stepX:Float, stepY:Float,
-		kernelWidth:Int, kernelHeight:Int, x:Int, y:Int, w:Int, h:Int, weights:cpp.RawConstPointer<UInt8>):Star<D3D11Texture>;
+		kernelWidth:Int, kernelHeight:Int, x:Int, y:Int, w:Int, h:Int, weights:cpp.RawConstPointer<UInt8>, region:cpp.RawConstPointer<UInt8>, mask:Star<D3D11Texture>):Star<D3D11Texture>;
 }
 
 @:include("D3D11Device.hpp")

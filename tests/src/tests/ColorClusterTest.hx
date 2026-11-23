@@ -4,9 +4,9 @@ import tests.support.CollectionAssertions;
 import tests.support.ColorAssertions;
 import utest.Assert;
 import vision.ds.Color;
-import vision.ds.kmeans.ColorCluster;
+import vision.ds.specifics.ColorCluster;
 
-@:access(vision.ds.kmeans.ColorCluster)
+@:access(vision.ds.specifics.ColorCluster)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ColorClusterTest extends utest.Test {
@@ -14,7 +14,7 @@ class ColorClusterTest extends utest.Test {
 		return new ColorCluster(Color.fromRGBA(51, 102, 153, 255), [Color.RED, Color.GREEN]);
 	}
 
-	@:visionTestId("vision.ds.kmeans.ColorCluster.new#default")
+	@:visionTestId("vision.ds.specifics.ColorCluster.new#default")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_new__default() {
@@ -23,14 +23,14 @@ class ColorClusterTest extends utest.Test {
 		CollectionAssertions.values([Color.RED, Color.GREEN], result.items);
 	}
 
-	@:visionTestId("vision.ds.kmeans.ColorCluster.centroid#default")
+	@:visionTestId("vision.ds.specifics.ColorCluster.centroid#default")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_centroid__default() {
 		ColorAssertions.equalsColor(Color.fromRGBA(51, 102, 153, 255), createCluster().centroid);
 	}
 
-	@:visionTestId("vision.ds.kmeans.ColorCluster.items#default")
+	@:visionTestId("vision.ds.specifics.ColorCluster.items#default")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_items__default() {

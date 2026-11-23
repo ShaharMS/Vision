@@ -37,12 +37,15 @@ struct Device {
                 &device, nullptr, &context))) return;
         static const char source[] = R"(
             Texture2D<uint> source : register(t0);
+            Texture2D<uint> selection : register(t1);
             RWTexture2D<uint> target : register(u0);
             cbuffer Parameters : register(b0) {
                 int2 size; int mode; int value;
                 float2 step; int2 kernel;
                 int4 rect;
                 float4 weights[21];
+                int4 region;
+                int hasMask; int inPlaceRegion; int2 regionPadding;
             };
             float4 unpack(uint color) {
                 return float4((color >> 16) & 255, (color >> 8) & 255, color & 255, color >> 24);
@@ -58,9 +61,11 @@ struct Device {
             }
             [numthreads(16, 16, 1)]
             void main(uint3 id : SV_DispatchThreadID) {
-                int2 p = int2(id.xy);
+                if (any(int2(id.xy) >= region.zw)) return;
+                if (hasMask != 0 && selection.Load(int3(id.xy,0)) == 0) return;
+                int2 p = int2(id.xy) + region.xy;
                 if (any(p >= size)) return;
-                float4 c = pixel(p);
+                float4 c = inPlaceRegion != 0 ? unpack(target[p]) : pixel(p);
                 if (mode == 0) {
                     float2 q = float2(p) * step;
                     int2 a = int2(q);
@@ -96,7 +101,7 @@ struct Device {
                 "main", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, nullptr))) return;
         if (FAILED(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shader))) return;
         D3D11_BUFFER_DESC desc = {};
-        desc.ByteWidth = 384;
+        desc.ByteWidth = 416;
         desc.Usage = D3D11_USAGE_DEFAULT;
         desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         device->CreateBuffer(&desc, nullptr, &parameters);
@@ -143,9 +148,11 @@ inline Texture* upload(int width, int height, const unsigned char* bytes) {
 }
 
 inline Texture* filter(Texture* source, int width, int height, int mode, int value, double stepX, double stepY,
-        int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights) {
+        int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights, const unsigned char* regionBytes = nullptr, Texture* mask = nullptr) {
+    const int* region = reinterpret_cast<const int*>(regionBytes);
     if (!source || kernelWidth * kernelHeight > 81) return nullptr;
-    auto result = allocate(width, height);
+    const bool inPlace = region && mode >= 4 && mode <= 8;
+    auto result = inPlace ? source : allocate(width, height);
     if (!result) return nullptr;
     struct Parameters {
         int width, height, mode, value;
@@ -153,7 +160,14 @@ inline Texture* filter(Texture* source, int width, int height, int mode, int val
         int kernelWidth, kernelHeight;
         int x, y, w, h;
         float weights[84];
+        int regionX, regionY, regionWidth, regionHeight, hasMask, inPlaceRegion, padding[2];
     } params = {width, height, mode, value, float(stepX), float(stepY), kernelWidth, kernelHeight, x, y, w, h};
+    params.regionX = region ? region[0] : 0;
+    params.regionY = region ? region[1] : 0;
+    params.regionWidth = region ? region[2] : width;
+    params.regionHeight = region ? region[3] : height;
+    params.hasMask = mask != nullptr;
+    params.inPlaceRegion = inPlace;
     for (int i = 0; i < kernelWidth * kernelHeight; ++i) {
         double weight;
         std::memcpy(&weight, weights + i * sizeof(double), sizeof(double));
@@ -161,18 +175,20 @@ inline Texture* filter(Texture* source, int width, int height, int mode, int val
     }
     auto& gpu = device();
     std::lock_guard<std::mutex> lock(gpu.mutex);
-    auto input = source->view.Get();
+    if (region && !inPlace) gpu.context->CopyResource(result->pixels.Get(), source->pixels.Get());
+    ID3D11ShaderResourceView* inputs[2] = {inPlace ? nullptr : source->view.Get(), mask ? mask->view.Get() : nullptr};
     auto output = result->output.Get();
     auto buffer = gpu.parameters.Get();
     gpu.context->UpdateSubresource(buffer, 0, nullptr, &params, 0, 0);
     gpu.context->CSSetShader(gpu.shader.Get(), nullptr, 0);
-    gpu.context->CSSetShaderResources(0, 1, &input);
+    gpu.context->CSSetShaderResources(0, 2, inputs);
     gpu.context->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
     gpu.context->CSSetConstantBuffers(0, 1, &buffer);
-    gpu.context->Dispatch((width + 15) / 16, (height + 15) / 16, 1);
-    input = nullptr;
+    if (params.regionWidth > 0 && params.regionHeight > 0)
+        gpu.context->Dispatch((params.regionWidth + 15) / 16, (params.regionHeight + 15) / 16, 1);
+    inputs[0] = inputs[1] = nullptr;
     output = nullptr;
-    gpu.context->CSSetShaderResources(0, 1, &input);
+    gpu.context->CSSetShaderResources(0, 2, inputs);
     gpu.context->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
     return result;
 }

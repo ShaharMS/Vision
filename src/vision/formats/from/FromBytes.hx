@@ -2,11 +2,18 @@ package vision.formats.from;
 
 import vision.exceptions.LibraryRequired;
 import vision.ds.Image;
+import vision.formats._internal.VisionImage;
+#if format
+import vision.formats._internal.images.FormatImageLoader;
+#elseif js
+import vision.formats._internal.images.JsImageLoader;
+#end
 import vision.formats._internal.Jpeg;
 import vision.formats._internal.Webp;
 import vision.formats._internal.images.webp.WebpAnimation;
 import vision.ds.ImageAnimation;
 import vision.ds.ByteArray;
+import vision.native.ImageBackend;
 
 /**
     A class for loading images from bytes.
@@ -14,6 +21,14 @@ import vision.ds.ByteArray;
 @:noCompletion class FromBytes {
 
     public function new() {}
+
+    /** Reads a Vision image, including legacy headers. **/
+    public function vision(bytes:ByteArray):Image return VisionImage.read(bytes);
+
+    /** Creates an image from packed ARGB pixels. Infers the height if omitted. **/
+    public inline function argb(bytes:ByteArray, width:Int, ?height:Int):Image {
+        return cast ImageBackend.fromPixels(bytes, width, height);
+    }
 
     /**
         Loads an image from `PNG` bytes
@@ -26,9 +41,9 @@ import vision.ds.ByteArray;
     **/
     public function png(bytes:ByteArray):Image {
         #if format
-        return vision.formats._internal.images.FormatImageLoader.png(bytes);
+        return FormatImageLoader.png(bytes);
         #elseif js
-        return vision.formats._internal.images.JsImageLoader.loadBytesSync(bytes, "image/png");
+        return JsImageLoader.loadBytesSync(bytes, "image/png");
         #else
         throw new LibraryRequired("format", [], "vision.formats.from.FromBytes.png", "function");    
         #end
@@ -45,9 +60,9 @@ import vision.ds.ByteArray;
     **/
     public function bmp(bytes:ByteArray):Image {
         #if format
-        return vision.formats._internal.images.FormatImageLoader.bmp(bytes);
+        return FormatImageLoader.bmp(bytes);
         #elseif js
-        return vision.formats._internal.images.JsImageLoader.loadBytesSync(bytes, "image/bmp");
+        return JsImageLoader.loadBytesSync(bytes, "image/bmp");
         #else
         throw new LibraryRequired("format", [], "vision.formats.from.FromBytes.bmp", "function");    
         #end

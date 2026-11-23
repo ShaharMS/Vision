@@ -1,5 +1,7 @@
 package vision.algorithms;
 
+using vision.tools.ImageTools;
+
 import haxe.ds.Vector;
 import vision.ds.Color;
 import vision.ds.Array2D;

@@ -1,6 +1,5 @@
 package vision.algorithms;
 
-import vision.tools.ImageTools;
 import vision.ds.Image;
 import haxe.ds.Vector;
 
@@ -19,12 +18,17 @@ class RobertsCross {
 		var maxGradient = 0;
 		var gradients = new Vector<Int>(image.width * image.height);
 
+		inline function grayAt(x:Int, y:Int):Int {
+			var color = image.getSafePixel(x, y);
+			return color.grayscale(#if vision_better_grayscale false #else true #end, true).red;
+		}
+
 		for (i in 0...image.width) {
 			for (j in 0...image.height) {
-				final pos00 = ImageTools.grayscalePixel(image.getSafePixel(i - 1, j - 1)).red;
-				final pos02 = ImageTools.grayscalePixel(image.getSafePixel(i - 1, j + 1)).red;
-				final pos20 = ImageTools.grayscalePixel(image.getSafePixel(i + 1, j - 1)).red;
-				final pos22 = ImageTools.grayscalePixel(image.getSafePixel(i + 1, j + 1)).red;
+				final pos00 = grayAt(i - 1, j - 1);
+				final pos02 = grayAt(i - 1, j + 1);
+				final pos20 = grayAt(i + 1, j - 1);
+				final pos22 = grayAt(i + 1, j + 1);
 
 				final gx = ((1 * pos00) + (0 * pos02)) + ((0 * pos20) + (-1 * pos22));
 				final gy = ((0 * pos00) + (1 * pos02)) + ((-1 * pos20) + (0 * pos22));

@@ -21,9 +21,11 @@ import vision.Vision;
 import vision.native.browser.CanvasRenderer;
 import vision.ds.Image;
 import vision.ds.Screen;
+import vision.ds.ImageView;
 #else
 import vision.ds.Image;
 import vision.ds.Screen;
+import vision.ds.ImageView;
 #end
 
 @:visionMaturity("semantic")
@@ -251,14 +253,9 @@ class ScreenTest extends utest.Test {
 		Assert.isFalse(image.exportToBytes().compare(expected.exportToBytes()) != 0, "WebGL storage did not materialize the same pixels");
 
 		image.setPixel(2, 1, 0xFF103254);
-		image.setView({
-			x: 2,
-			y: 1,
-			width: 1,
-			height: 1
-		});
+		image.setView(ImageView.rectangle(2, 1, 1, 1));
 		Vision.invert(image);
-		Assert.isFalse(passes != 3 || image.getPixel(2, 1) != 0xFFEFCDAB || image.getPixel(1, 1) != color, "The CPU view fallback changed the wrong pixels");
+		Assert.isFalse(passes != 4 || image.getPixel(2, 1) != 0xFFEFCDAB || image.getPixel(1, 1) != color, "The GPU view changed the wrong pixels");
 		image.removeView();
 		Vision.invert(image);
 		final alias = image;
@@ -320,12 +317,7 @@ class ScreenTest extends utest.Test {
 		}
 		Assert.isFalse(sprite.getPixel(0, 0) != original, "The source changed during drawing");
 
-		sprite.setView({
-			x: 1,
-			y: 0,
-			width: 1,
-			height: 1
-		});
+		sprite.setView(ImageView.rectangle(1, 0, 1, 1));
 		renderer.clear();
 		renderer.drawInverted(sprite);
 		expectPixel(renderer.canvas, webGl, 0, 0, [255, 0, 255, 255]);

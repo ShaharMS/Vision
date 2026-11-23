@@ -1,18 +1,22 @@
 package vision.native.portable;
 
+using vision.tools.ImageTools;
+
 import vision.Vision;
 import vision.ds.Image;
+import vision.ds.ImageView;
 import vision.ds.Matrix2D;
-import vision.ds.accelerate.ImageCommand;
-import vision.ds.accelerate.ImageCommitMode;
+import vision.ds.specifics.ImageCommand;
+import vision.ds.specifics.ImageCommitMode;
 import vision.exceptions.VisionError;
 
 /** Executes ordered batch commands using packed CPU pixels. **/
 @:noCompletion
 class CpuBatchExecutor {
-	public static function execute(source:Image, commands:Array<ImageCommand>, mode:ImageCommitMode):Image {
-		var result = source.clone();
+	public static function execute(source:Image, commands:Array<ImageCommand>, mode:ImageCommitMode, initialView:Null<ImageView>):Image {
+		var result = source.clone().setView(initialView);
 		for (command in commands) switch command {
+			case SelectView(view): result.setView(view);
 			case Clear(color):
 				result.forEachPixelInView((x, y, _) -> result.setUnsafePixel(x, y, color));
 			case SetPixel(x, y, color):
@@ -25,7 +29,8 @@ class CpuBatchExecutor {
 				if (fill) result.fillEllipse(x, y, radiusX, radiusY, color);
 				else result.drawEllipse(x, y, radiusX, radiusY, color);
 			case Crop(bounds):
-				result = result.getImagePortion(bounds);
+				final selection = result.getView();
+				result = result.getImagePortion(bounds).setView(selection == null ? null : selection.translate(-bounds.x, -bounds.y));
 			case Blit(image, x, y):
 				result.stamp(x, y, image);
 			case FillRectangle(bounds, color):
@@ -40,10 +45,10 @@ class CpuBatchExecutor {
 			case Transform(operation, value):
 				CpuImage.apply(result, operation, value);
 		}
-		if (mode == NewImage) return result;
+		if (mode == NewImage) return result.removeView();
 		if (result.width != source.width || result.height != source.height)
 			throw new VisionError("An in-place batch must retain its original dimensions.", "Image batch");
-		source.backend().writePixels().blit(0, result.backend().readPixels(), 0, result.backend().length);
+		source.backend().copyFrom(result.backend());
 		return source;
 	}
 }

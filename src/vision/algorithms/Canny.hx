@@ -2,9 +2,7 @@ package vision.algorithms;
 
 import vision.ds.Color;
 import vision.ds.Image;
-import vision.ds.canny.CannyObject;
 
-using vision.algorithms.Canny;
 using vision.tools.MathTools;
 
 /**
@@ -25,19 +23,19 @@ using vision.tools.MathTools;
 **/
 class Canny {
 	
-	public static function grayscale(image:CannyObject):CannyObject {
+	public static function grayscale(image:Image):Image {
 		return Vision.grayscale(image);
 	}
 
-	public static function applyGaussian(image:CannyObject, size:Int, sigma:Float):CannyObject {
+	public static function applyGaussian(image:Image, size:Int, sigma:Float):Image {
 		return Gauss.fastBlur(image, size, sigma);
 	}
 
-	public static function applySobelFilters(image:CannyObject):CannyObject {
+	public static function applySobelFilters(image:Image):Image {
 		return Vision.sobelEdgeDiffOperator(image);
 	}
 
-	public static function nonMaxSuppression(image:CannyObject):CannyObject {
+	public static function nonMaxSuppression(image:Image):Image {
 		final filtered = new Image(image.width, image.height);
 
 		for (x in 0...image.width) {
@@ -68,7 +66,7 @@ class Canny {
 		return filtered;
 	}
 
-	public static function applyHysteresis(image:CannyObject, highThreshold:Float, lowThreshold:Float):CannyObject {
+	public static function applyHysteresis(image:Image, highThreshold:Float, lowThreshold:Float):Image {
 		final copy = image.clone();
 		inline function isStrong(edge:Color) return edge.redFloat > highThreshold;
 		inline function isCandidate(edge:Color) return edge.redFloat <= highThreshold && edge.redFloat >= lowThreshold;

@@ -1134,10 +1134,14 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 	}
 
 	/**
+		Converts this color to grayscale and preserves its alpha.
+
 		@param simple When enabled, gets the gray by averaging this color's channel values, instead of using a special ratio for more accurate grayscaling. Defaults to `false`
+		@param truncate Drops the fractional part of the gray value. Defaults to rounding to the nearest integer.
 	**/
-	public inline function grayscale(simple:Bool = false):Color {
-		final gray = if (simple) Std.int(Math.round((red + green + blue) / 3)) else Std.int(Math.round(0.2126 * red + 0.7152 * green + 0.0722 * blue));
+	public inline function grayscale(simple:Bool = false, truncate:Bool = false):Color {
+		final value = simple ? (red + green + blue) / 3 : 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+		final gray = truncate ? Std.int(value) : Math.round(value);
 		return this = setRGBA(gray, gray, gray, alpha);
 	}
 

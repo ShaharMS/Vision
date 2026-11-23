@@ -1,5 +1,7 @@
 package vision.algorithms;
 
+using vision.tools.ImageTools;
+
 import haxe.ds.StringMap;
 import vision.ds.Circle2D;
 import vision.ds.Color;
@@ -8,11 +10,10 @@ import vision.ds.Line2D;
 import vision.ds.Matrix2D;
 import vision.ds.Point2D;
 import vision.ds.Ray2D;
-import vision.ds.canny.CannyObject;
-import vision.ds.hough.HoughCircleCandidate;
-import vision.ds.hough.HoughLineCandidate;
-import vision.ds.hough.HoughVotePoint;
-import vision.ds.hough.ProbabilisticSegment;
+import vision.ds.specifics.HoughCircleCandidate;
+import vision.ds.specifics.HoughLineCandidate;
+import vision.ds.specifics.HoughVotePoint;
+import vision.ds.specifics.ProbabilisticSegment;
 import vision.ds.specifics.HoughCircleOptions;
 import vision.ds.specifics.HoughLineOptions;
 import vision.ds.specifics.ProbabilisticHoughLineOptions;
@@ -389,24 +390,24 @@ class Hough {
 		Grayscales circle-detection input and optionally median-filters noise before edge extraction.
 	**/
 	static function grayscaleCircleInput(image:Image, options:HoughCircleOptions):Image {
-		var cannyObject:CannyObject = image.clone().removeView();
-		cannyObject = cannyObject.grayscale();
+		var edges:Image = image.clone().removeView();
+		edges = edges.grayscale();
 		if (options.blurRadius > 0) {
-			var blurred = Vision.medianBlur(cast cannyObject, options.blurRadius * 2 + 1);
-			if (imageHasEdges(blurred)) cannyObject = cast blurred;
+			var blurred = Vision.medianBlur(edges, options.blurRadius * 2 + 1);
+			if (imageHasEdges(blurred)) edges = blurred;
 		}
-		return cast cannyObject;
+		return edges;
 	}
 
 	/**
 		Runs the internal Canny-style edge pipeline used by circle detection.
 	**/
 	static function extractCircleEdgeMap(image:Image, options:HoughCircleOptions):Image {
-		var cannyObject:CannyObject = image.clone().removeView();
-		cannyObject = cannyObject.applySobelFilters();
-		cannyObject = cannyObject.nonMaxSuppression();
-		cannyObject = cannyObject.applyHysteresis(normalizeCannyThreshold(options.cannyHighThreshold), normalizeCannyThreshold(options.cannyLowThreshold));
-		return cast cannyObject;
+		var edges:Image = image.clone().removeView();
+		edges = edges.applySobelFilters();
+		edges = edges.nonMaxSuppression();
+		edges = edges.applyHysteresis(normalizeCannyThreshold(options.cannyHighThreshold), normalizeCannyThreshold(options.cannyLowThreshold));
+		return edges;
 	}
 
 	/**

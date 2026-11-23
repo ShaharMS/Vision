@@ -3,7 +3,6 @@ package tests.support;
 import vision.ds.Color;
 import vision.ds.Image;
 import vision.ds.ImageView;
-import vision.ds.ImageViewShape;
 
 class ManualFixtures {
 	public static function tinyGradientImage():Image {
@@ -50,13 +49,7 @@ class ManualFixtures {
 		return image;
 	}
 
-	public static function rectangleView(x:Int = 1, y:Int = 1, width:Int = 2, height:Int = 2, shape:ImageViewShape = RECTANGLE):ImageView {
-		return {
-			x: x,
-			y: y,
-			width: width,
-			height: height,
-			shape: shape,
-		};
+	public static function rectangleView(x:Int = 1, y:Int = 1, width:Int = 2, height:Int = 2):ImageView {
+		return ImageView.rectangle(x, y, width, height);
 	}
 }

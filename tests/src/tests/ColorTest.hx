@@ -576,6 +576,16 @@ class ColorTest extends utest.Test {
 		assertColor(cast 0x805F5F5F, instance.grayscale(false));
 	}
 
+	@:visionTestId("vision.ds.Color.grayscale#truncate")
+	function test_grayscale__truncate() {
+		var color:Color = 0x80080000;
+		assertColor(cast 0x80020202, color.grayscale(true, true));
+		color = 0x80080000;
+		assertColor(cast 0x80010101, color.grayscale(false, true));
+		color = 0x80080000;
+		assertColor(cast 0x80030303, color.grayscale(true));
+	}
+
 	@:visionTestId("vision.ds.Color.blackOrWhite#default")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")

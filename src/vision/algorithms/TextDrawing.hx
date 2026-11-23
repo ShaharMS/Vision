@@ -6,7 +6,7 @@ import vision.ds.Point2D;
 import vision.ds.Rectangle;
 import vision.ds.Font;
 import vision.ds.Glyph;
-import vision.native.ImageBackend;
+import vision.native.portable.CpuImage;
 import vision.exceptions.TextDrawingError;
 import vision.formats._internal.fonts.FontData;
 import vision.formats._internal.fonts.TextShaper;
@@ -209,8 +209,6 @@ private class OutlineBounds {
 	// Limit either coordinate to half the signed Int range so extents fit in Int.
 	static inline var MAX_COORDINATE = MAX_INT >> 1;
 	static inline var MAX_INT = 0x7fffffff;
-	static inline var RGBA_BYTES_PER_PIXEL = 4;
-	static inline var MAX_PACKED_IMAGE_WIDTH = 0xffff;
 
 	public var left(default, null) = Math.POSITIVE_INFINITY;
 	public var top(default, null) = Math.POSITIVE_INFINITY;
@@ -246,8 +244,7 @@ private class OutlineBounds {
 		final width = bounds.width + 2.0 * padding;
 		final height = bounds.height + 2.0 * padding;
 		if (!Math.isFinite(width) || !Math.isFinite(height) || width > MAX_INT || height > MAX_INT
-			|| Math.max(width, 1) * height * RGBA_BYTES_PER_PIXEL > MAX_INT - ImageBackend.PIXEL_OFFSET
-			#if !vision_higher_width_cap || width > MAX_PACKED_IMAGE_WIDTH #end)
+			|| !CpuImage.canStorePixels(Math.max(width, 1) * height))
 			throw new TextDrawingError("Rendered text image is too large.");
 		return new Image(Std.int(height > 0 ? Math.max(width, 1) : width), Std.int(height));
 	}

@@ -16,7 +16,7 @@ extern class VulkanDevice {
 	static function upload(width:Int, height:Int, bytes:cpp.RawConstPointer<UInt8>):Star<VulkanBuffer>;
 	static function download(texture:Star<VulkanBuffer>, bytes:cpp.RawPointer<UInt8>):Bool;
 	static function filter(texture:Star<VulkanBuffer>, width:Int, height:Int, mode:Int, value:Int, stepX:Float, stepY:Float,
-		kernelWidth:Int, kernelHeight:Int, x:Int, y:Int, w:Int, h:Int, weights:cpp.RawConstPointer<UInt8>):Star<VulkanBuffer>;
+		kernelWidth:Int, kernelHeight:Int, x:Int, y:Int, w:Int, h:Int, weights:cpp.RawConstPointer<UInt8>, region:cpp.RawConstPointer<UInt8>, mask:Star<VulkanBuffer>):Star<VulkanBuffer>;
 }
 
 @:include("VulkanDevice.hpp")

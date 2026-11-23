@@ -1,4 +1,4 @@
-package vision.ds.kmeans;
+package vision.ds.specifics;
 
 
 class ColorCluster {

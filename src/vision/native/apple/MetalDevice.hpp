@@ -43,6 +43,7 @@ struct Device {
                 uint value;
                 int kernelWidth, kernelHeight, x, y, w, h;
                 float stepX, stepY, weights[81];
+                int regionX, regionY, regionWidth, regionHeight, hasMask;
             };
             float4 unpack(uint c) {
                 return float4((c >> 8) & 255u, (c >> 16) & 255u, c >> 24, c & 255u);
@@ -57,8 +58,10 @@ struct Device {
             }
             kernel void imagePass(device const uint* source [[buffer(0)]],
                     device uint* target [[buffer(1)]], constant Parameters& p [[buffer(2)]],
-                    uint2 id [[thread_position_in_grid]]) {
-                int2 pos = int2(id);
+                    device const uint* selection [[buffer(3)]], uint2 id [[thread_position_in_grid]]) {
+                if (id.x >= uint(p.regionWidth) || id.y >= uint(p.regionHeight)) return;
+                if (p.hasMask && selection[id.y * p.regionWidth + id.x] == 0) return;
+                int2 pos = int2(id) + int2(p.regionX, p.regionY);
                 if (pos.x >= p.width || pos.y >= p.height) return;
                 if (p.mode == 10) {
                     int2 at = pos - int2(p.x,p.y);
@@ -155,15 +158,22 @@ inline bool download(Buffer* buffer, unsigned char* bytes) {
     return true;
 }
 inline bool dispatch(Buffer* source, Buffer* result, int width, int height, int mode, int value, double stepX, double stepY,
-        int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights) {
-    if (!source || !result || source == result || kernelWidth * kernelHeight > 81) return false;
+        int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights, const unsigned char* regionBytes = nullptr, Buffer* mask = nullptr) {
+    const int* region = reinterpret_cast<const int*>(regionBytes);
+    if (!source || !result || kernelWidth * kernelHeight > 81) return false;
     struct Parameters {
         int sourceWidth, sourceHeight, width, height, mode;
         uint32_t value;
         int kernelWidth, kernelHeight, x, y, w, h;
         float stepX, stepY, weights[81];
+                int regionX, regionY, regionWidth, regionHeight, hasMask;
     } p = {source->width, source->height, width, height, mode, uint32_t(value),
            kernelWidth, kernelHeight, x, y, w, h, float(stepX), float(stepY)};
+    p.regionX = region ? region[0] : 0;
+    p.regionY = region ? region[1] : 0;
+    p.regionWidth = region ? region[2] : width;
+    p.regionHeight = region ? region[3] : height;
+    p.hasMask = mask != nullptr;
     for (int i = 0; i < kernelWidth * kernelHeight; ++i) {
         double weight;
         std::memcpy(&weight, weights + i * sizeof(double), sizeof(double));
@@ -173,25 +183,37 @@ inline bool dispatch(Buffer* source, Buffer* result, int width, int height, int 
     std::lock_guard<std::mutex> lock(gpu.mutex);
     Pool pool;
     auto commands = send<id>(gpu.queue, "commandBuffer");
+    if (region && source != result) {
+        auto blit = send<id>(commands, "blitCommandEncoder");
+        if (!blit) return false;
+        send(blit, "copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:",
+            source->object, size_t(0), result->object, size_t(0), size_t(width) * height * 4);
+        send(blit, "endEncoding");
+    }
     auto encoder = send<id>(commands, "computeCommandEncoder");
     if (!encoder) return false;
     send(encoder, "setComputePipelineState:", gpu.pipeline);
     send(encoder, "setBuffer:offset:atIndex:", source->object, size_t(0), size_t(0));
     send(encoder, "setBuffer:offset:atIndex:", result->object, size_t(0), size_t(1));
     send(encoder, "setBytes:length:atIndex:", &p, sizeof(p), size_t(2));
-    send(encoder, "dispatchThreadgroups:threadsPerThreadgroup:",
-         Grid{size_t(width+15)/16,size_t(height+15)/16,1}, Grid{16,16,1});
+    send(encoder, "setBuffer:offset:atIndex:", mask ? mask->object : source->object, size_t(0), size_t(3));
+    if (p.regionWidth > 0 && p.regionHeight > 0)
+        send(encoder, "dispatchThreadgroups:threadsPerThreadgroup:",
+            Grid{size_t(p.regionWidth+15)/16,size_t(p.regionHeight+15)/16,1}, Grid{16,16,1});
     send(encoder, "endEncoding");
     send(commands, "commit");
     send(commands, "waitUntilCompleted");
     return send<size_t>(commands, "status") == 4;
 }
 inline Buffer* filter(Buffer* source, int width, int height, int mode, int value, double stepX, double stepY,
-        int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights) {
-    auto result = allocate(width, height);
+        int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights,
+        const unsigned char* regionBytes = nullptr, Buffer* mask = nullptr) {
+    const int* region = reinterpret_cast<const int*>(regionBytes);
+    const bool inPlace = region && mode >= 4 && mode <= 8;
+    auto result = inPlace ? source : allocate(width, height);
     if (dispatch(source, result, width, height, mode, value, stepX, stepY,
-            kernelWidth, kernelHeight, x, y, w, h, weights)) return result;
-    release(result);
+            kernelWidth, kernelHeight, x, y, w, h, weights, regionBytes, mask)) return result;
+    if (!inPlace) release(result);
     return nullptr;
 }
 inline bool composite(Buffer* target, Buffer* source, int x, int y, bool invert) {

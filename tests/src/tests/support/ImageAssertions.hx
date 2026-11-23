@@ -42,12 +42,15 @@ class ImageAssertions {
 		channelApproxEquals(expected.blue, actual.blue, tolerance);
 	}
 
-	public static function viewEquals(expected:ImageView, actual:ImageView):Void {
+	public static function viewEquals(expected:Null<ImageView>, actual:Null<ImageView>):Void {
+		if (expected == null || actual == null) {
+			Assert.equals(expected, actual);
+			return;
+		}
 		Assert.equals(expected.x, actual.x);
 		Assert.equals(expected.y, actual.y);
 		Assert.equals(expected.width, actual.width);
 		Assert.equals(expected.height, actual.height);
-		Assert.equals(expected.shape, actual.shape);
 	}
 
 	public static function matrixEquals(expected:Array<Array<Int>>, image:Image):Void {

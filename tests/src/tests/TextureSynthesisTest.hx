@@ -1,5 +1,7 @@
 package tests;
 
+using vision.tools.ImageTools;
+
 import tests.support.ColorAssertions;
 import tests.support.ExceptionAssertions;
 import utest.Assert;

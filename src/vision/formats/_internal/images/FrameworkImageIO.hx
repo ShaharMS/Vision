@@ -152,18 +152,17 @@ class FrameworkImageIO {
 		if (canvas.width == 0 || canvas.height == 0)
 			return image;
 
-		final rgba = canvas.getContext2d().getImageData(0, 0, canvas.width, canvas.height).data;
-		final argb = image.underlying;
-		var index = 0;
-		while (index < rgba.length) {
-			final target = Image.OFFSET + index;
-			argb[target] = rgba[index + 3];
-			argb[target + 1] = rgba[index];
-			argb[target + 2] = rgba[index + 1];
-			argb[target + 3] = rgba[index + 2];
-			index += 4;
-		}
+		copyCanvasPixels(image, canvas.getContext2d().getImageData(0, 0, canvas.width, canvas.height));
 		return image;
+	}
+
+	public static function copyCanvasPixels(image:Image, data:js.html.ImageData):Void {
+		final pixels = data.data;
+		for (y in 0...data.height)
+			for (x in 0...data.width) {
+				final index = (y * data.width + x) * 4;
+				image.setUnsafePixel(x, y, vision.ds.Color.fromRGBA(pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3]));
+			}
 	}
 
 	public static function toJsCanvas(image:Image):js.html.CanvasElement {

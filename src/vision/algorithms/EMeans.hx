@@ -1,9 +1,11 @@
 package vision.algorithms;
 
+using vision.tools.ImageTools;
+
 import haxe.ds.IntMap;
 import vision.ds.Color;
 import vision.ds.Image;
-import vision.ds.kmeans.ColorCluster;
+import vision.ds.specifics.ColorCluster;
 import vision.exceptions.ClusteringError;
 
 /** Mini-batch color clustering using exponential moving averages. **/

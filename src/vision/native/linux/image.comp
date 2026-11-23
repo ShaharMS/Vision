@@ -8,7 +8,10 @@ layout(set=0,binding=2,std430) readonly buffer Parameters {
     ivec4 rectangle;
     float stepX, stepY;
     float weights[81];
+    int regionX, regionY, regionWidth, regionHeight;
+    int hasMask;
 } p;
+layout(set=0,binding=3,std430) readonly buffer Selection { uint pixels[]; } selection;
 
 vec4 unpackPixel(uint c) {
     return vec4((c >> 8) & 255u, (c >> 16) & 255u, c >> 24, c & 255u);
@@ -23,7 +26,10 @@ vec4 samplePixel(ivec2 pos) {
 }
 
 void main() {
-    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 local = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 pos = local + ivec2(p.regionX, p.regionY);
+    if (any(greaterThanEqual(local, ivec2(p.regionWidth, p.regionHeight)))) return;
+    if (p.hasMask != 0 && selection.pixels[local.y * p.regionWidth + local.x] == 0u) return;
     if (pos.x >= p.width || pos.y >= p.height) return;
     if (p.mode == 10) {
         ivec2 at = pos - p.rectangle.xy;

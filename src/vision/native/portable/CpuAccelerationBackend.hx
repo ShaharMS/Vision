@@ -5,12 +5,13 @@ import vision.ds.Point2D;
 import vision.ds.Circle2D;
 import vision.ds.Color;
 import vision.ds.Image;
+import vision.ds.ImageView;
 import vision.ds.ImageResizeAlgorithm;
 import vision.ds.Matrix2D;
 import vision.ds.Rectangle;
-import vision.ds.accelerate.AccelerationBackend;
-import vision.ds.accelerate.ImageCommand;
-import vision.ds.accelerate.ImageCommitMode;
+import vision.ds.specifics.AccelerationBackend;
+import vision.ds.specifics.ImageCommand;
+import vision.ds.specifics.ImageCommitMode;
 import vision.exceptions.VisionError;
 
 /**
@@ -20,13 +21,50 @@ import vision.exceptions.VisionError;
 **/
 class CpuAccelerationBackend implements AccelerationBackend<CpuAccelerationBackend> {
 	final source:Image;
+	final initialView:Null<ImageView>;
 	final commands:Array<ImageCommand> = [];
 	var closed = false;
 
 	/** Opens a batch without changing the image. **/
 	public function new(source:Image) {
 		this.source = source;
+		final view = source.getView();
+		if (view != null) view.compile(source.width, source.height);
+		initialView = view == null ? null : view.snapshot();
 	}
+
+	/**
+		Queues a selection change affecting only commands recorded after this call.
+		The view is snapshotted synchronously now, before commit: later edits to it
+		or its source regions do not change the recorded selection. Procedural views
+		are evaluated into masks when snapshotted. Coordinates use image space, not
+		a local origin at the selection's top-left corner.
+
+		Selection changes are local to the batch and never replace the source image's
+		live view, including when committed in place. A new-image commit has no view.
+		Filters restrict destination writes but may read neighboring unselected pixels.
+		Canvas crop translates the selection; canvas resize scales it. Selection-aware
+		GPU operations clip dispatch to its bounds and use masks for complex regions;
+		unsupported operations use the documented CPU implementation.
+
+		@param view Region to snapshot. Null selects the entire current canvas;
+		an explicitly empty view permits no selection-aware writes.
+		@return This batch for chaining. No queued pixel operation runs until commit.
+	**/
+	public function setView(view:Null<ImageView>):CpuAccelerationBackend {
+		if (view != null) view.compile(source.width, source.height);
+		return record(SelectView(view == null ? null : view.snapshot()));
+	}
+
+	/**
+		Queues removal of the batch selection for subsequent commands.
+		Equivalent to `setView(null)`: later selection-aware commands can write anywhere
+		on the current canvas. Earlier commands retain their previous selection.
+		Does not remove the source image's live view or change any view object.
+
+		@return This batch for chaining; execution remains deferred until commit.
+	**/
+	public function removeView():CpuAccelerationBackend return record(SelectView(null));
 
 	/** Replaces every pixel inside the active view. Executes with packed pixels when committed. **/
 	public function clear(color:Color):CpuAccelerationBackend {
@@ -68,7 +106,7 @@ class CpuAccelerationBackend implements AccelerationBackend<CpuAccelerationBacke
 		return record(Ellipse(Math.round(center.x), Math.round(center.y), Math.round(radiusX), Math.round(radiusY), color, true));
 	}
 
-	/** Queues extraction of an image-space rectangle. Executes with packed pixels when committed. **/
+	/** Queues a canvas crop. Reads the whole source rectangle and translates the batch selection. Executes on the CPU. **/
 	public function crop(bounds:Rectangle):CpuAccelerationBackend {
 		return record(Crop(copyBounds(bounds)));
 	}
@@ -83,7 +121,7 @@ class CpuAccelerationBackend implements AccelerationBackend<CpuAccelerationBacke
 		return record(FillRectangle({x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height}, color));
 	}
 
-	/** Queues resampling to the supplied dimensions using the selected interpolation. **/
+	/** Queues canvas resampling and scales the batch selection with the canvas. The entire canvas is resampled. **/
 	public function resize(width:Int, height:Int, algorithm:ImageResizeAlgorithm):CpuAccelerationBackend {
 		if (width < 0 || height < 0) throw new VisionError("Resize dimensions must be nonnegative.", "Image batch");
 		return record(Resize(width, height, algorithm));
@@ -123,7 +161,7 @@ class CpuAccelerationBackend implements AccelerationBackend<CpuAccelerationBacke
 		return execute(mode);
 	}
 
-	function execute(mode:ImageCommitMode):Image return CpuBatchExecutor.execute(source, commands, mode);
+	function execute(mode:ImageCommitMode):Image return CpuBatchExecutor.execute(source, commands, mode, initialView);
 
 	function axis(weights:Array<Float>, vertical:Bool):CpuAccelerationBackend {
 		if (weights.length == 0 || weights.length % 2 == 0)

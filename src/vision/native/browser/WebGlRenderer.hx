@@ -9,6 +9,7 @@ import js.html.webgl.UniformLocation;
 import js.html.webgl.WebGL2RenderingContext;
 import js.lib.Uint8Array;
 import vision.ds.Color;
+import vision.ds.specifics.ViewRegion;
 import vision.native.ImageBackend.ImageOperation;
 import vision.exceptions.WebGlError;
 
@@ -28,9 +29,13 @@ class WebGlRenderer {
 		uniform int operation;
 		uniform int threshold;
 		uniform bool present;
+		uniform bool masked;
+		uniform sampler2D selection;
+		uniform ivec2 selectionOrigin;
 		in vec2 uv;
 		out vec4 color;
 		void main() {
+			if (masked && texelFetch(selection, ivec2(gl_FragCoord.xy) - selectionOrigin, 0).a == 0.0) discard;
 			vec4 rgba = texture(pixels, uv);
 			if (operation == ${(ImageOperation.Invert : Int)})
 				rgba = vec4(vec3(1.0) - rgba.rgb, 1.0);
@@ -53,6 +58,8 @@ class WebGlRenderer {
 	final operation:UniformLocation;
 	final threshold:UniformLocation;
 	final present:UniformLocation;
+	final masked:UniformLocation;
+	final selectionOrigin:UniformLocation;
 	final texture:Texture;
 	final maxSize:Int;
 	var width = 0;
@@ -83,6 +90,11 @@ class WebGlRenderer {
 		operation = gl.getUniformLocation(program, "operation");
 		threshold = gl.getUniformLocation(program, "threshold");
 		present = gl.getUniformLocation(program, "present");
+		masked = gl.getUniformLocation(program, "masked");
+		selectionOrigin = gl.getUniformLocation(program, "selectionOrigin");
+		gl.useProgram(program);
+		gl.uniform1i(gl.getUniformLocation(program, "pixels"), 0);
+		gl.uniform1i(gl.getUniformLocation(program, "selection"), 1);
 		maxSize = gl.getParameter(GL.MAX_TEXTURE_SIZE);
 		texture = createTexture();
 		gl.blendFunc(GL.ONE, GL.ONE_MINUS_SRC_ALPHA);
@@ -138,19 +150,33 @@ class WebGlRenderer {
 	}
 
 	@:allow(vision.native.browser.WebGLImageBackend)
-	function transformTexture(source:Texture, width:Int, height:Int, operation:ImageOperation, value:Int):Void {
+	function transformTexture(source:Texture, width:Int, height:Int, operation:ImageOperation, value:Int, ?region:ViewRegion, ?mask:Texture):Void {
 		gl.viewport(0, 0, width, height);
 		gl.disable(GL.BLEND);
 		gl.useProgram(program);
 		gl.uniform4f(rectangle, -1, -1, 2, 2);
-		render(source, operation, value, false);
+		if (region != null) {
+			final bounds = region.bounds;
+			gl.enable(GL.SCISSOR_TEST);
+			gl.scissor(bounds.x, bounds.y, bounds.width, bounds.height);
+		}
+		render(source, operation, value, false, region, mask);
+		gl.disable(GL.SCISSOR_TEST);
 	}
 
-	function render(source:Texture, filter:Int, value:Int, forDisplay:Bool):Void {
+	function render(source:Texture, filter:Int, value:Int, forDisplay:Bool, ?region:ViewRegion, ?mask:Texture):Void {
+		gl.activeTexture(GL.TEXTURE0);
 		gl.bindTexture(GL.TEXTURE_2D, source);
 		gl.uniform1i(operation, filter);
 		gl.uniform1i(threshold, value);
 		gl.uniform1i(present, forDisplay ? 1 : 0);
+		gl.uniform1i(masked, mask == null ? 0 : 1);
+		if (mask != null) {
+			gl.uniform2i(selectionOrigin, region.bounds.x, region.bounds.y);
+			gl.activeTexture(GL.TEXTURE1);
+			gl.bindTexture(GL.TEXTURE_2D, mask);
+			gl.activeTexture(GL.TEXTURE0);
+		}
 		gl.drawArrays(GL.TRIANGLE_STRIP, 0, 4);
 	}
 

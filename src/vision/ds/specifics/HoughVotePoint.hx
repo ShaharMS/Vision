@@ -1,4 +1,4 @@
-package vision.ds.hough;
+package vision.ds.specifics;
 
 /**
 	An edge sample used while voting in the line accumulator.

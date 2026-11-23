@@ -22,7 +22,8 @@ private typedef TextBounds = {
 
 @:noCompletion
 class BrowserText {
-	public static function loadFont(family:String, bytes:Bytes, weight:Int, italic:Bool, ?features:String):Promise<String> {
+	@:allow(vision.native)
+	static function loadFont(family:String, bytes:Bytes, weight:Int, italic:Bool, ?features:String):Promise<String> {
 		requireDocument();
 		try {
 			final font = new FontFace(family, bytes.getData(), {

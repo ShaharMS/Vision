@@ -29,7 +29,7 @@ class FormatImageLoader {
             PngTools.reverseBytes(pixels);
             var image = new Image(header.width, header.height);
             try {
-                image.underlying.blit(Image.OFFSET, pixels, 0, pixels.length);
+                image.backend().replacePixels(pixels);
                 return image;
             } catch (e) {
                 #if !vision_quiet 
@@ -64,7 +64,7 @@ class FormatImageLoader {
             var header = data.header;
             var image = new Image(header.width, header.height);
             try {
-                image.underlying.blit(Image.OFFSET, pixels, 0, pixels.length);
+                image.backend().replacePixels(pixels);
                 return image;
             } catch (e) {
                 #if !vision_quiet 

@@ -83,6 +83,60 @@ var blurred = image.convolve(Kernels.boxBlur());
 ```
 ---
 
+### Image views and acceleration
+
+Views are independent regions in image coordinates. Use `ImageView.rectangle`,
+`ellipse`, `rhombus`, `polygon` with optional holes, or `path` with closed
+polygonal contours. Curves must be flattened into points before constructing a path.
+Combine regions with `union`, `intersect`, `subtract`, and bounded `invert`.
+`translate` and `scale` retain a live reference to their source region.
+
+```haxe
+import vision.ds.ImageView;
+
+final selection = ImageView.ellipse(20, 20, 180, 120)
+    .subtract(ImageView.rectangle(80, 40, 20, 80));
+image.setView(selection);
+image.fillRect(0, 0, image.width, image.height, Color.RED);
+
+final result = image.accelerate()
+    .invert()
+    .setView(ImageView.rectangle(30, 30, 40, 40))
+    .threshold(128)
+    .removeView()
+    .commit();
+```
+
+Pixel reads address the whole image. Drawing and manipulation write inside the
+active selection. Convolution writes selected pixels and samples surrounding
+pixels, including pixels outside the selection. Null selects the whole image.
+An explicitly empty region selects no pixels.
+
+A batch snapshots the active view when opened and each view passed to `setView`.
+View commands apply to subsequent operations within that batch. They preserve the
+source image's active view. New-image commits return an image without a view.
+Canvas resize resamples the entire canvas and scales the batch selection.
+Canvas crop extracts the requested rectangle and translates the batch selection.
+
+For mutable regions, use `ImageView.mask` and `setMaskPixel`, or replace polygon
+contours with `setContours`. `fromAlpha` copies an image's alpha into a binary mask.
+`predicate(bounds, test)` evaluates a bounded Haxe predicate into a cached mask.
+Call `invalidate()` after changing state captured by the predicate. Shared views
+reflect edits in every image that references them. Batch snapshots remain stable.
+
+CPU traversal and GPU dispatch are restricted to the selection bounds. Native
+Vulkan, Metal and Direct3D transforms and convolution support cached selection
+masks. WebGL supports selected inversion, simple grayscale and thresholding.
+Backend acceleration docs identify operations that require CPU execution.
+Geometric primitives use constant storage, path storage scales with vertices,
+and mutable masks use one bit per pixel. Compiled complex regions use one
+32-bit membership word per pixel inside their clipped bounding rectangle.
+
+Vision files save dimensions and pixels. New exports omit selection state.
+Loading still supports legacy Vision files with 11-byte or 21-byte headers.
+
+---
+
 ### Kernels, matrices, and transforms in Vision 3
 
 Use `Matrix2D.fromRows` for custom coefficients, or a factory such as
@@ -291,10 +345,12 @@ If you see some code that you think is not understandable, or some place that la
 | `vision_quiet` | When enabled, no errors are thrown from this library's components, and an effort is made to return the "expected" value. For example, gaussian kernel's size would be incremented if even, and a `getPixel` call outside the bounds of the image should return the closest pixel to that point. | 1.0.0 - now |
 | `vision_allow_resize` | When enabled, you can resize an image by directly setting its width/height property. Bilinear interpolation is used by default. If you wish to change this, change `defaultResizeAlgorithm` in `ImageTools`.| 1.0.0 - now |
 | `vision_multithread` | Attempts to use multithreaded versions of some algorithms - might boost performance. Available on both web & sys. | 1.0.0 - now |
-| `vision_higher_width_cap` | allows using images wider than 65535 pixels, but makes the image byte offset bigger (11 to 21 bytes) (for more information about the byte offset, [click here](https://github.com/ShaharMS/Vision/blob/ed042871963e7456161c00017e4c2bf79a1f26cc/src/vision/ds/Image.hx#L37)). Also allows image views to be wider & taller than 65535 pixels. | 1.2.0 - now |
+| `vision_higher_width_cap` | Previously enabled 32-bit image widths and view coordinates. Vision 3 uses them by default and can read legacy 16-bit headers. | 1.2.0 until 3.0.0 |
 | `vision_fancy_array_access` | Enables a fancy, shortened way to access arrays of multi-dimensional arrays (specifically Array2D) using double square brackets: `array[[x, y]]`. This is enabled by default. When disabled, only direct `get` and `set` calls are allowed. | 2.0.0 - now |
 | `vision_hlc_color_compile` | When compiling to C code using the C transpiler of Hashlink, the word TRANSPARENT can clash with existing `#define`s in the resulting C code. To work around this, the defines disables `Color.TRANSPARENT`. You can use `Color.TRANSPARENT_COLOR` instead. | 2.0.0 - now |
 | `vision_disable_inline_protection` | Disables the inline-stripping build macro used on java, jvm, and lua targets. Leave this off unless you explicitly want inline fields preserved on those targets. Pay attention - inlining was disabled on these targets because of errors related to variable count/function size | 2.2.0 - now |
+| `vision_hashlink_screen` | Enables Direct3D 11 Screen and Image acceleration on Windows HashLink builds using `vision_screen.hdll`. | 3.0.0 - now |
+| `vision_vulkan` | Internal define set by Vision when Linux hxcpp builds find Vulkan and an X11 or Wayland SDK through pkg-config. Enables Vulkan Screen and Image acceleration. | 3.0.0 - now |
 
 
 ## Building a release candidate

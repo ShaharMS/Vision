@@ -1,5 +1,7 @@
 package tests;
 
+using vision.tools.ImageTools;
+
 import tests.support.AlgorithmFixtures;
 import tests.support.ApproxAssertions;
 import utest.Assert;

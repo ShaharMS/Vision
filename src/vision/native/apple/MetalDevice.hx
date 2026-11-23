@@ -16,7 +16,7 @@ extern class MetalDevice {
 	static function upload(width:Int, height:Int, bytes:cpp.RawConstPointer<UInt8>):Star<MetalBuffer>;
 	static function download(texture:Star<MetalBuffer>, bytes:cpp.RawPointer<UInt8>):Bool;
 	static function filter(texture:Star<MetalBuffer>, width:Int, height:Int, mode:Int, value:Int, stepX:Float, stepY:Float,
-		kernelWidth:Int, kernelHeight:Int, x:Int, y:Int, w:Int, h:Int, weights:cpp.RawConstPointer<UInt8>):Star<MetalBuffer>;
+		kernelWidth:Int, kernelHeight:Int, x:Int, y:Int, w:Int, h:Int, weights:cpp.RawConstPointer<UInt8>, region:cpp.RawConstPointer<UInt8>, mask:Star<MetalBuffer>):Star<MetalBuffer>;
 }
 
 @:include("MetalDevice.hpp")

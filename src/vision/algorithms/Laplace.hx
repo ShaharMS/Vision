@@ -1,8 +1,9 @@
 package vision.algorithms;
 
-import vision.ds.gaussian.GaussianKernelSize;
+using vision.tools.ImageTools;
+
+import vision.ds.specifics.GaussianKernelSize;
 import vision.ds.Color;
-import vision.tools.ImageTools;
 import vision.ds.Image;
 
 class Laplace {
@@ -10,16 +11,21 @@ class Laplace {
     public static function convolveWithLaplacianOperator(image:Image, positive:Bool):Image {
 		var edgeColors:Image = new Image(image.width, image.height);
 
+		inline function grayAt(x:Int, y:Int):Int {
+			var color = image.getSafePixel(x, y);
+			return color.grayscale(#if vision_better_grayscale false #else true #end, true).red;
+		}
+
 		for (i in 0...image.width) {
 			for (j in 0...image.height) {
 				// get the red value of the grayed pixel
 				// we can "trust" .red since the value should be similar across the channels
                 var sign = positive ? 1 : -1;
-				final pos01 = ImageTools.grayscalePixel(image.getSafePixel(i - 1, j)).red * sign;
-				final pos10 = ImageTools.grayscalePixel(image.getSafePixel(i, j - 1)).red * sign;
-				final pos11 = ImageTools.grayscalePixel(image.getSafePixel(i, j)).red * -4 * sign;
-				final pos12 = ImageTools.grayscalePixel(image.getSafePixel(i, j + 1)).red * sign;
-				final pos21 = ImageTools.grayscalePixel(image.getSafePixel(i + 1, j)).red * sign;
+				final pos01 = grayAt(i - 1, j) * sign;
+				final pos10 = grayAt(i, j - 1) * sign;
+				final pos11 = grayAt(i, j) * -4 * sign;
+				final pos12 = grayAt(i, j + 1) * sign;
+				final pos21 = grayAt(i + 1, j) * sign;
                 final gray = Std.int((pos01 + pos10 + pos11 + pos12 + pos21) / 5);
 				edgeColors.setPixel(i, j, Color.fromRGBA(gray, gray, gray));
 			}

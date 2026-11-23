@@ -4,7 +4,7 @@ import haxe.ds.ArraySort;
 import vision.ds.Image;
 import vision.ds.IntPoint2D;
 import vision.ds.Matrix2D;
-import vision.ds.harris.HarrisCornerCandidate;
+import vision.ds.specifics.HarrisCornerCandidate;
 import vision.ds.specifics.HarrisCornerOptions;
 import vision.ds.specifics.HarrisResponseOptions;
 import vision.tools.MathTools;

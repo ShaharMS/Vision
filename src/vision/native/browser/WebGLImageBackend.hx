@@ -9,8 +9,8 @@ import js.html.webgl.WebGL2RenderingContext;
 import js.lib.Uint8Array;
 import vision.ds.ByteArray;
 import vision.ds.Image;
+import vision.ds.specifics.ViewRegion;
 import vision.exceptions.WebGlError;
-import vision.native.ImageBackend;
 import vision.native.ImageBackend.DeviceImageStorage;
 import vision.native.ImageBackend.ImageOperation;
 
@@ -42,6 +42,14 @@ class WebGLImageBackend implements DeviceImageStorage {
 		return backend.prepareDeviceStorage();
 	}
 
+	public static function applyView(image:Image, operation:ImageOperation, value:Int):Bool {
+		if (!prepare(image)) return false;
+		final storage:WebGLImageBackend = cast image.backend().deviceStorage;
+		if (!storage.transformRegion(operation, value, image.backend().viewRegion())) return false;
+		image.backend().markDeviceWritten();
+		return true;
+	}
+
 	public final owner:WebGlRenderer;
 	public var texture(default, null):Texture;
 	public var onDispose:Void->Void;
@@ -65,8 +73,8 @@ class WebGLImageBackend implements DeviceImageStorage {
 		return texture != null && !gl.isContextLost();
 	}
 
-	public function upload(packed:ByteArray):Bool {
-		pixels.updatePacked(packed, width, height);
+	public function upload(packed:ByteArray, offset:Int):Bool {
+		pixels.updatePacked(packed, width, height, offset);
 		gl.bindTexture(GL.TEXTURE_2D, texture);
 		gl.texImage2D(GL.TEXTURE_2D, 0, WebGL2RenderingContext.RGBA8, width, height, 0, GL.RGBA, GL.UNSIGNED_BYTE, pixels.rgba);
 		return gl.getError() == GL.NO_ERROR;
@@ -82,14 +90,34 @@ class WebGLImageBackend implements DeviceImageStorage {
 		return complete;
 	}
 
-	public function transform(operation:ImageOperation, value:Int):Bool {
+	public function transform(operation:ImageOperation, value:Int):Bool return transformRegion(operation, value, null);
+
+	function transformRegion(operation:ImageOperation, value:Int, region:Null<ViewRegion>):Bool {
+		if (region != null && (region.bounds.width == 0 || region.bounds.height == 0)) return true;
+		var mask:Texture = null;
+		if (region != null && region.mask != null) {
+			final image = region.maskImage();
+			final backend = image.backend();
+			final current:WebGLImageBackend = cast backend.deviceStorage;
+			if (current != null && current.owner != owner) backend.releaseDeviceStorage();
+			if (backend.deviceStorage == null && !backend.bindDeviceStorage(owner.createImageStorage(image.width, image.height))) return false;
+			if (!backend.prepareDeviceStorage()) return false;
+			final selection:WebGLImageBackend = cast backend.deviceStorage;
+			mask = selection.texture;
+		}
+		gl.activeTexture(GL.TEXTURE0);
 		if (output == null) {
 			output = owner.createTexture();
 			if (output == null) return false;
 			gl.texImage2D(GL.TEXTURE_2D, 0, WebGL2RenderingContext.RGBA8, width, height, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
 		}
+		if (region != null) {
+			if (!bindTarget(texture)) return false;
+			gl.bindTexture(GL.TEXTURE_2D, output);
+			gl.copyTexSubImage2D(GL.TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+		}
 		if (!bindTarget(output)) return false;
-		owner.transformTexture(texture, width, height, operation, value);
+		owner.transformTexture(texture, width, height, operation, value, region, mask);
 		gl.bindFramebuffer(GL.FRAMEBUFFER, null);
 		if (gl.getError() != GL.NO_ERROR) return false;
 		final previous = texture;
@@ -98,7 +126,7 @@ class WebGLImageBackend implements DeviceImageStorage {
 		return true;
 	}
 
-	public function download(packed:ByteArray):Void {
+	public function download(packed:ByteArray, offset:Int):Void {
 		if (!isAvailable() || !bindTarget(texture)) throw new WebGlError("Image pixels are unavailable from WebGL", "Image readback");
 		final rgba = new Uint8Array(width * height * 4);
 		gl.readPixels(0, 0, width, height, GL.RGBA, GL.UNSIGNED_BYTE, rgba);
@@ -106,7 +134,7 @@ class WebGLImageBackend implements DeviceImageStorage {
 		if (gl.getError() != GL.NO_ERROR) throw new WebGlError("Could not read image pixels from WebGL", "Image readback");
 		var index = 0;
 		while (index < rgba.length) {
-			final target = ImageBackend.PIXEL_OFFSET + index;
+			final target = offset + index;
 			packed[target] = rgba[index + 3];
 			packed[target + 1] = rgba[index];
 			packed[target + 2] = rgba[index + 1];

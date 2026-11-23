@@ -1,4 +1,4 @@
-package vision.ds.hough;
+package vision.ds.specifics;
 
 import vision.ds.Circle2D;
 

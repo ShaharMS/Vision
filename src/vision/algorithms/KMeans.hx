@@ -2,7 +2,7 @@ package vision.algorithms;
 
 import vision.ds.Color;
 import vision.ds.Image;
-import vision.ds.kmeans.ColorCluster;
+import vision.ds.specifics.ColorCluster;
 import vision.exceptions.Unimplemented;
 import vision.exceptions.ClusteringError;
 

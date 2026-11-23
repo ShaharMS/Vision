@@ -39,7 +39,7 @@ class ArrayTools {
 	/**
 		Takes a 1D array and turns it into a 2D array, while splitting into arrays every time the predicate returns true
 		@param array An array of elements
-		@param predicateOpensArray If true, subarrays will open with elements for which the predicate returns true.
+		@param predicateOpensArray If true, subarrays will open with elements for which the predicate returns true. Otherwise, subarrays will close with elements for which the predicate returns true.
 		@param predicate A function that takes an element and returns true if the element should be used as a delimiter.
 		@return An array of one higer dimension.
 	**/

@@ -2,18 +2,23 @@ package vision.native.browser;
 
 #if js
 import vision.ds.Image;
-import vision.ds.accelerate.ImageCommitMode;
+import vision.native.ImageBackend;
+import vision.ds.specifics.ImageCommitMode;
 import vision.native.ImageBackend.ImageOperation;
 import vision.native.portable.CpuAccelerationBackend;
 
 /**
-	Commits synchronously. Batches consisting entirely of invert, simple grayscale,
-	and threshold operations on a whole image use WebGL 2 when available.
-	Any other operation, active image view, or unavailable device storage sends
-	the entire batch through the CPU executor. CPU reads synchronize device edits.
+	Commits inversion, simple grayscale and threshold batches synchronously on WebGL 2.
+	Selection bounds restrict fragment processing and complex regions use cached masks.
+	Each selected pass copies untouched pixels on the GPU before rendering.
+
+	CPU FALLBACK. Other operations, weighted grayscale, exposed bytes or unavailable
+	WebGL send the entire batch to the CPU. Procedural views are rasterized in Haxe.
+	Reading GPU pixels synchronizes device edits. Batch view changes never change the
+	source image's view.
 **/
 class WebGLAccelerationBackend extends CpuAccelerationBackend {
-	/** Queues inversion. WebGL supports it in whole-image transform batches. **/
+	/** Queues inversion. WebGL supports it in selected transform batches. **/
 	override public function invert():WebGLAccelerationBackend {
 		super.invert();
 		return this;
@@ -25,25 +30,32 @@ class WebGLAccelerationBackend extends CpuAccelerationBackend {
 		return this;
 	}
 
-	/** Queues thresholding. WebGL supports it in whole-image transform batches. **/
+	/** Queues thresholding. WebGL supports it in selected transform batches. **/
 	override public function threshold(level:Int):WebGLAccelerationBackend {
 		super.threshold(level);
 		return this;
 	}
 
 	override function execute(mode:ImageCommitMode):Image {
-		if (source.hasView() || commands.length == 0) return super.execute(mode);
+		if (commands.length == 0) return super.execute(mode);
 		for (command in commands) switch command {
+			case SelectView(_):
 			case Transform(operation, _) if (operation != Grayscale):
 			default: return super.execute(mode);
 		}
-		final result = mode == InPlace ? source : source.clone();
+		final result = source.clone().setView(initialView);
 		if (!WebGLImageBackend.prepare(result)) return super.execute(mode);
 		for (command in commands) switch command {
-			case Transform(operation, value): ImageBackend.apply(result, operation, value);
+			case SelectView(view): result.setView(view);
+			case Transform(operation, value):
+				if (!WebGLImageBackend.applyView(result, operation, value)) return super.execute(mode);
 			default:
 		}
-		return result;
+		if (mode == InPlace) {
+			source.backend().takePixelsFrom(result.backend());
+			return source;
+		}
+		return result.removeView();
 	}
 }
 #end

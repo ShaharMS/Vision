@@ -2,6 +2,13 @@ package vision.formats.to;
 
 import vision.ds.ByteArray;
 import vision.ds.Image;
+import vision.formats._internal.VisionImage;
+#if format
+import vision.formats._internal.images.FormatImageExporter;
+#elseif js
+import vision.formats._internal.images.JsImageExporter;
+#end
+import vision.ds.PixelFormat;
 import vision.exceptions.LibraryRequired;
 import vision.formats._internal.Jpeg;
 import vision.formats._internal.Webp;
@@ -11,9 +18,18 @@ import vision.ds.ImageAnimation;
 /**
     A class for saving images to bytes
 **/
+@:access(vision.ds.Image)
 @:noCompletion class ToBytes {
     
     public function new() {}
+
+    /** Writes Vision dimensions and pixels. The active selection is excluded. **/
+    public function vision(image:Image):ByteArray return VisionImage.write(image);
+
+    /** Exports a copy of the raw pixels in the requested color format. **/
+    public inline function pixels(image:Image, colorFormat:PixelFormat = ARGB):ByteArray {
+        return PixelFormat.convertPixelFormat(image.backend().exportPixels(), ARGB, colorFormat);
+    }
 
     /**
         Exports an image to `PNG` bytes
@@ -25,9 +41,9 @@ import vision.ds.ImageAnimation;
     **/
     public function png(image:Image):ByteArray {
         #if format
-        return vision.formats._internal.images.FormatImageExporter.png(image);
+        return FormatImageExporter.png(image);
         #elseif js
-        return vision.formats._internal.images.JsImageExporter.saveToBytesSync(image, "image/png");
+        return JsImageExporter.saveToBytesSync(image, "image/png");
         #else
         throw new LibraryRequired("format", [], "vision.formats.to.ToBytes.png", "function");
         #end
@@ -43,9 +59,9 @@ import vision.ds.ImageAnimation;
     **/
     public function bmp(image:Image):ByteArray {
         #if format
-        return vision.formats._internal.images.FormatImageExporter.bmp(image);
+        return FormatImageExporter.bmp(image);
         #elseif js
-        return vision.formats._internal.images.JsImageExporter.saveToBytesSync(image, "image/bmp");
+        return JsImageExporter.saveToBytesSync(image, "image/bmp");
         #else
         throw new LibraryRequired("format", [], "vision.formats.to.ToBytes.bmp", "function");
         #end

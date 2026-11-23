@@ -31,6 +31,8 @@ import js.lib.Uint8Array;
 import haxe.ds.Vector;
 import vision.ds.IntPoint2D;
 import vision.ds.Point2D;
+import vision.ds.Pixel;
+import vision.ds.PixelIterator;
 import vision.ds.Color;
 import vision.ds.Image;
 
@@ -48,6 +50,108 @@ using StringTools;
 **/
 @:access(vision.ds.Image)
 class ImageTools {
+	//--------------------------------------------------------------------------
+	// Image convenience methods
+	//--------------------------------------------------------------------------
+
+	/**
+		Gets the image as a string.
+
+		@param image The image to format.
+		@param special Uses color strings by default. Pass false to display the packed image bytes.
+	**/
+	public static function toString(image:Image, special:Bool = true):String {
+		if (!special) {
+			return Std.string(image.backend().readPixels());
+		}
+		var s = "\n";
+		var prevY = 0;
+		forEachPixel(image, (x, y, color) -> {
+			if (prevY != y) {
+				prevY = y;
+				s += "\n";
+			}
+			s += color.toString();
+		});
+		return s;
+	}
+
+	/**
+	    Iterates over each pixel from top to bottom within each column, starting at the leftmost column.
+	    @param callback A function to dispatch on each pixel: Arguments contain the X & Y of the pixel, and its color.
+	**/
+	public static inline function forEachPixel(image:Image, callback:(x:Int, y:Int, color:Color) -> Void) {
+		for (x in 0...image.width) {
+			for (y in 0...image.height) {
+				callback(x, y, image.getUnsafePixel(x, y));
+			}
+		}
+	}
+
+	/**
+		Visits the pixels inside the active view in the same order as `forEachPixel`.
+		Visits the entire image when no view is set.
+	**/
+	public static inline function forEachPixelInView(image:Image, callback:(x:Int, y:Int, color:Color) -> Void) {
+		final region = image.backend().viewRegion();
+		final bounds = region.bounds;
+		for (x in bounds.x...bounds.x + bounds.width)
+			for (y in bounds.y...bounds.y + bounds.height)
+				if (region.contains(x, y)) callback(x, y, image.getUnsafePixel(x, y));
+	}
+
+	/**
+	    Returns an iterator over this image's pixels.
+	**/
+	public static inline function iterator(image:Image):Iterator<Pixel> {
+		return new PixelIterator(image);
+	}
+
+	/**
+	    Returns a `Point2D` representing the center of the image
+	**/
+	public static inline function center(image:Image):Point2D {
+		return new Point2D(image.width / 2, image.height / 2);
+	}
+
+	/**
+		Converts a `Point2D` from pixel coordinates (for example, `(121, 435)`) to relative coordinates, for this image (for example, `(0.5, 0.5)`).
+		@param point A `Point2D` in pixel coordinates
+		@return A `Point2D` in relative coordinates, such that: `R = (Px / W, Py / H)`
+	**/
+	overload extern public static inline function pixelToRelative(image:Image, point:Point2D):Point2D {
+		return new Point2D(point.x / image.width, point.y / image.height);
+	}
+
+	/**
+		Converts pixel coordinates to relative coordinates in this image.
+		@param x The horizontal coordinate in pixels.
+		@param y The vertical coordinate in pixels.
+		@return A `Point2D` in relative coordinates.
+	**/
+	overload extern public static inline function pixelToRelative(image:Image, x:Float, y:Float):Point2D {
+		return new Point2D(x / image.width, y / image.height);
+	}
+
+	/**
+		Converts a `Point2D` from relative coordinates (for example, `(0.5, 0.5)`) to pixel coordinates, for this image (for example, `(121, 435)`).
+		@param point A `Point2D` in relative coordinates
+		@return A `Point2D` in pixel coordinates, such that: `P = (Rx * W, Ry * H)`
+	**/
+	overload extern public static inline function relativeToPixel(image:Image, point:Point2D):Point2D {
+		return new Point2D(point.x * image.width, point.y * image.height);
+	}
+
+	/**
+		Converts relative coordinates to pixel coordinates in this image.
+		@param x The relative horizontal coordinate.
+		@param y The relative vertical coordinate.
+		@return A `Point2D` in pixel coordinates.
+	**/
+	overload extern public static inline function relativeToPixel(image:Image, x:Float, y:Float):Point2D {
+		return new Point2D(x * image.width, y * image.height);
+	}
+
 	/**
 		The default algorithm to use when resizing an image by "brute force" (setting its `width`/`height` when `vision_allow_resize` is defined)
 	**/
@@ -154,7 +258,7 @@ class ImageTools {
 		image = image == null ? new Image(0, 0) : image;
 		image.copyImageFrom(
 			switch fileFormat {
-				case VISION: Image.fromStorageBytes(bytes);
+				case VISION: ImageIO.from.bytes.vision(bytes);
 				case PNG: ImageIO.from.bytes.png(bytes);
 				case BMP: ImageIO.from.bytes.bmp(bytes);
 				case JPEG: ImageIO.from.bytes.jpeg(bytes);
@@ -342,7 +446,7 @@ class ImageTools {
 	public static function exportToBytes(?image:Image, format:ImageFormat):ByteArray {
 		image = image == null ? new Image(0, 0) : image;
 		return switch format {
-			case VISION: image.underlying;
+			case VISION: ImageIO.to.bytes.vision(image);
 			case PNG: ImageIO.to.bytes.png(image);
 			case BMP: ImageIO.to.bytes.bmp(image);
 			case JPEG: ImageIO.to.bytes.jpeg(image);
@@ -400,12 +504,6 @@ class ImageTools {
 	**/
 	public static extern inline function getNeighborsOfPixelIter(image:Image, x:Int, y:Int, kernelSize:Int, circular:Bool = false):Iterator<Color> {
 		return new NeighborsIterator(image, x, y, kernelSize, circular);
-	}
-
-	public static inline function grayscalePixel(pixel:Color):Color {
-		final gray = #if vision_better_grayscale Std.int(0.2126 * pixel.red + 0.7152 * pixel.green + 0.0722 * pixel.blue) #else Std.int((pixel.red
-			+ pixel.green + pixel.blue) / 3) #end;
-		return Color.fromRGBA(gray, gray, gray, pixel.alpha);
 	}
 }
 

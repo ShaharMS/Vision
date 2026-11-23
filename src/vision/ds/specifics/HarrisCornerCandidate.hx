@@ -1,4 +1,4 @@
-package vision.ds.harris;
+package vision.ds.specifics;
 
 import vision.ds.IntPoint2D;
 

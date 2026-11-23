@@ -231,12 +231,12 @@ jobs:
             $CMD
           fi
 
-      - name: Verify quiet mode and large image headers
+      - name: Verify quiet mode
         if: ${{ matrix.target == 'interp' }}
         env:
           VISION_TESTS: SeamCarvingTest,FromBytesTest,Transform2DTest
           VISION_TEST_CASES: (quiet|carve|projectiveDivision)
-        run: haxe test.hxml --library format -D vision_quiet -D vision_higher_width_cap
+        run: haxe test.hxml --library format -D vision_quiet
 
       - name: Run (${{ matrix.target }})
         run: |

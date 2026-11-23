@@ -1,5 +1,14 @@
 # 3.0.0 (unreleased)
 
+- **Breaking change**. Replaced packed image views and `ImageViewShape` with
+  independent `ImageView` regions supporting polygons, paths, masks, predicates
+  and set operations. Null selects the whole image and empty views select nothing.
+  Acceleration batches snapshot selections and support `setView` and `removeView`
+  between commands. Native GPU dispatch respects region bounds and masks.
+- **Breaking change**. `Image.underlying` exposes raw ARGB pixels. View state is
+  stored separately. Vision 3 files save dimensions and pixels, and imports retain
+  support for legacy Vision headers.
+
 - Added portable CFF2 outlines at the font’s default variation settings.
 - Added native hxcpp Screen presentation and Image acceleration with Vulkan on Linux, Metal on macOS, and Direct3D 11 on Windows.
 - Added portable lossy WebP decoding for stills and animated frames, including alpha. WebP encoding uses lossless compression.
@@ -15,7 +24,15 @@
 - Renamed the texture sampler to `TextureSynthesis` and its exception
   to `TextureSynthesisError`. The public entry point is
   `Vision.synthesizeTexture`.
+- Moved image formatting, pixel iteration, and coordinate helpers to `ImageTools`.
+  Add `using vision.tools.ImageTools;` for method-style calls.
+- Moved the types in the nested `vision.ds` packages to `vision.ds.specifics`.
+  Canny stages now use `Image` directly.
+- Removed `ImageTools.grayscalePixel`. Use `Color.grayscale(true, true)` for channel averaging with truncation.
+- Removed `Image.fillColorRecursive`. Use `Image.fillColor` for flood fills.
 - Removed `ImageTools.saveToFile`. Use `ImageTools.exportToFile` with the same arguments.
+- **Breaking change**. `Image.moveUnsafePixel` is now internal to Vision. Use
+  `Image.movePixel` with the same arguments for bounds-checked moves.
 - Removed the fixed-size Gaussian builders and `Gauss.createKernelOfSize`.
   Use `Gauss.create2DKernelOfSize(size, sigma)` for an `Array2D<Float>`,
   or `Kernels.gaussian(size, sigma)` for a convolution-ready `Matrix2D`.

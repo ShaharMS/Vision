@@ -129,9 +129,10 @@ HL_PRIM bool HL_NAME(draw)(ImageResource* target, ImageResource* source, int x, 
 }
 
 HL_PRIM ImageResource* HL_NAME(filter)(ImageResource* image, int width, int height, int mode, int value,
-    double stepX, double stepY, int kernelWidth, int kernelHeight, int x, int y, int w, int h, vbyte* weights) {
-    return ownImage(vision_d3d11::filter(image->texture, width, height, mode, value, stepX, stepY,
-        kernelWidth, kernelHeight, x, y, w, h, weights));
+    double stepX, double stepY, int kernelWidth, int kernelHeight, int x, int y, int w, int h, vbyte* weights, vbyte* region, ImageResource* mask) {
+    auto texture = vision_d3d11::filter(image->texture, width, height, mode, value, stepX, stepY,
+        kernelWidth, kernelHeight, x, y, w, h, weights, region, mask ? mask->texture : nullptr);
+    return texture == image->texture ? image : ownImage(texture);
 }
 
 #define _WINDOW _ABSTRACT(vision_screen_window)
@@ -149,4 +150,4 @@ DEFINE_PRIM(_VOID, release, _IMAGE);
 DEFINE_PRIM(_IMAGE, upload, _I32 _I32 _BYTES _I32);
 DEFINE_PRIM(_BOOL, download, _IMAGE _BYTES _I32);
 DEFINE_PRIM(_BOOL, draw, _IMAGE _IMAGE _I32 _I32 _BOOL);
-DEFINE_PRIM(_IMAGE, filter, _IMAGE _I32 _I32 _I32 _I32 _F64 _F64 _I32 _I32 _I32 _I32 _I32 _I32 _BYTES);
+DEFINE_PRIM(_IMAGE, filter, _IMAGE _I32 _I32 _I32 _I32 _F64 _F64 _I32 _I32 _I32 _I32 _I32 _I32 _BYTES _BYTES _IMAGE);

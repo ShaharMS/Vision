@@ -27,12 +27,12 @@ class MathTools {
 
 	public static var SQRT2(get, null):Float;
 
-	@:noCompletion static function get_SQRT2()
+	@:noCompletion static inline function get_SQRT2()
 		return 1.4142135623730951;
 
 	public static var SQRT3(get, null):Float;
 
-	@:noCompletion static function get_SQRT3()
+	@:noCompletion static inline function get_SQRT3()
 		return 1.7320508075688772;
 
 	//-----------------------------------------------------------------------------------------

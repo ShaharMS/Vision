@@ -1,4 +1,4 @@
-package vision.ds.accelerate;
+package vision.ds.specifics;
 
 /** Determines whether a batch returns a separate image or updates its source. **/
 enum ImageCommitMode {

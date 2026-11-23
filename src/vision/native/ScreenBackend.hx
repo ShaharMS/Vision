@@ -4,6 +4,7 @@ import vision.ds.Color;
 import vision.ds.Image;
 import vision.ds.specifics.ScreenOptions;
 import vision.exceptions.ScreenError;
+import vision.native.portable.CpuImage;
 import vision.native.portable.CpuScreenBackend;
 #if js
 import vision.native.browser.BrowserScreenBackend;
@@ -46,8 +47,7 @@ abstract ScreenBackend(ScreenDriver) {
 	}
 	/** Validates the drawable size before a backend allocates its frame. **/
 	public static function validateSize(width:Int, height:Int):Void {
-		if (width <= 0 || height <= 0 || width * 1.0 * height * 4 > 0x7fffffff - ImageBackend.PIXEL_OFFSET
-			#if !vision_higher_width_cap || width > 0xffff #end)
+		if (width <= 0 || height <= 0 || !CpuImage.canStorePixels(width * 1.0 * height))
 			throw new ScreenError("Invalid screen dimensions");
 	}
 

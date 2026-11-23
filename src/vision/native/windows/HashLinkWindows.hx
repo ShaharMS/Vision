@@ -20,7 +20,7 @@ extern class HashLinkWindows {
 	static function download(texture:HashLinkTexture, bytes:hl.Bytes, offset:Int):Bool;
 	static function draw(target:HashLinkTexture, source:HashLinkTexture, x:Int, y:Int, invert:Bool):Bool;
 	static function filter(texture:HashLinkTexture, width:Int, height:Int, mode:Int, value:Int, stepX:Float, stepY:Float,
-		kernelWidth:Int, kernelHeight:Int, x:Int, y:Int, w:Int, h:Int, weights:hl.Bytes):HashLinkTexture;
+		kernelWidth:Int, kernelHeight:Int, x:Int, y:Int, w:Int, h:Int, weights:hl.Bytes, region:hl.Bytes, mask:HashLinkTexture):HashLinkTexture;
 	static function close(window:HashLinkWindow):Void;
 }
 #end

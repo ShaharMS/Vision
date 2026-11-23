@@ -7,7 +7,7 @@ import utest.Assert;
 import vision.algorithms.Laplace;
 import vision.ds.Color;
 import vision.ds.Image;
-import vision.ds.gaussian.GaussianKernelSize;
+import vision.ds.specifics.GaussianKernelSize;
 
 @:access(vision.algorithms.Laplace)
 @:visionMaturity("semantic")

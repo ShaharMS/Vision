@@ -1,7 +1,8 @@
-package vision.ds.accelerate;
+package vision.ds.specifics;
 
 import vision.ds.Line2D;
 import vision.ds.Image;
+import vision.ds.ImageView;
 import vision.ds.Color;
 import vision.ds.ImageResizeAlgorithm;
 import vision.ds.Matrix2D;
@@ -10,6 +11,7 @@ import vision.native.ImageBackend.ImageOperation;
 
 @:noCompletion
 enum ImageCommand {
+	SelectView(view:Null<ImageView>);
 	Clear(color:Color);
 	SetPixel(x:Int, y:Int, color:Color);
 	DrawLine(line:Line2D, color:Color);

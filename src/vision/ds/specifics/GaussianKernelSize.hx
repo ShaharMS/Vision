@@ -1,4 +1,4 @@
-package vision.ds.gaussian;
+package vision.ds.specifics;
 
 enum abstract GaussianKernelSize(Int) from Int to Int {
 	/**No blurring**/

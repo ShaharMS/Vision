@@ -7,6 +7,7 @@ import utest.Assert;
 import utest.Async;
 import vision.ds.Color;
 import vision.ds.Image;
+import vision.native.browser.BrowserText;
 import vision.exceptions.FontLoadingError;
 import vision.exceptions.TextDrawingError;
 import vision.exceptions.VisionError;
@@ -34,9 +35,10 @@ class TextDrawingTest extends utest.Test {
 		Assert.isTrue(Std.isOfType(error, VisionError));
 	}
 
-	@:visionTestId("vision.ds.Image.loadTextFont#invalidFont")
-	function test_loadTextFont__rejectsInvalidFont(async:Async) {
-		Image.loadTextFont("Invalid Example", Bytes.ofString("invalid font")).then(_ -> {
+	@:access(vision.native.browser.BrowserText)
+	@:visionTestId("vision.native.browser.BrowserText.loadFont#invalidFont")
+	function test_loadFont__rejectsInvalidFont(async:Async) {
+		BrowserText.loadFont("Invalid Example", Bytes.ofString("invalid font"), 400, false).then(_ -> {
 			Assert.fail("Invalid font loaded.");
 			async.done();
 		}, error -> {

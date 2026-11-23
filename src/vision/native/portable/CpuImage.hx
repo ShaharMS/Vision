@@ -1,18 +1,21 @@
 package vision.native.portable;
 
+using vision.tools.ImageTools;
+
 import vision.ds.ByteArray;
 import vision.ds.Color;
 import vision.ds.Image;
-import vision.native.ImageBackend;
+import vision.exceptions.VisionError;
 import vision.native.ImageBackend.ImageOperation;
 import vision.tools.MathTools;
 import vision.native.ImageBackend.DeviceImageStorage;
 
-/** Owns the packed CPU buffer that every Image uses for metadata and CPU pixel access. **/
+/** Owns CPU pixel bytes and synchronizes optional graphics storage. Selection state belongs to ImageBackend. **/
 @:noCompletion
 class CpuImage {
+	public final width:Int;
+	public final height:Int;
 	final packed:ByteArray;
-	public var length(get, never):Int;
 	// Callers with a mutable byte reference can write without going through writePixels().
 	var exposed:Bool;
 	/** Optional pixel storage supplied by a graphics backend, when available. **/
@@ -22,20 +25,22 @@ class CpuImage {
 	var cpuValid = true;
 	var deviceValid = false;
 
-	public function new(packed:ByteArray, exposed:Bool) {
+	public function new(packed:ByteArray, width:Int, height:Int, exposed:Bool = false) {
 		this.packed = packed;
+		this.width = width;
+		this.height = height;
 		this.exposed = exposed;
 	}
 
 	public function exportPixels():ByteArray {
 		final pixels = readPixels();
-		return pixels.sub(ImageBackend.PIXEL_OFFSET, pixels.length - ImageBackend.PIXEL_OFFSET);
+		return pixels.sub(0, pixels.length);
 	}
 
 	public function colors():Array<Color> {
 		final pixels = readPixels();
 		final result:Array<Color> = [];
-		var offset = ImageBackend.PIXEL_OFFSET;
+		var offset = 0;
 		while (offset < pixels.length) {
 			result.push(Color.fromRGBA(pixels[offset + 1], pixels[offset + 2], pixels[offset + 3], pixels[offset]));
 			offset += 4;
@@ -43,23 +48,13 @@ class CpuImage {
 		return result;
 	}
 
-	public var width(get, never):Int;
-	public var height(get, never):Int;
 	public var isGpuBacked(get, never):Bool;
-
-	inline function get_width():Int
-		return #if vision_higher_width_cap this.packed.getInt32(0) #else this.packed.getUInt16(0) #end;
-
-	inline function get_height():Int {
-		final width = get_width();
-		return width == 0 ? 0 : Math.ceil((this.packed.length - ImageBackend.PIXEL_OFFSET) / (width * 4.0));
-	}
 
 	inline function get_isGpuBacked():Bool
 		return this.deviceStorage != null && this.deviceStorage.isAvailable();
 
 	public inline function readColor(position:Int):Color {
-		position += ImageBackend.PIXEL_OFFSET;
+		position *= 4;
 		final pixels = readPixels();
 		var value = pixels[position] << 24 | pixels[position + 1] << 16 | pixels[position + 2] << 8 | pixels[position + 3];
 		#if (python || php || lua)
@@ -71,7 +66,7 @@ class CpuImage {
 	}
 
 	public inline function writeColor(position:Int, color:Color):Color {
-		position += ImageBackend.PIXEL_OFFSET;
+		position *= 4;
 		final pixels = writePixels();
 		pixels[position] = color.alpha;
 		pixels[position + 1] = color.red;
@@ -79,9 +74,6 @@ class CpuImage {
 		pixels[position + 3] = color.blue;
 		return color;
 	}
-
-	inline function get_length():Int
-		return this.packed.length;
 
 	public function bindDeviceStorage(deviceStorage:DeviceImageStorage):Bool {
 		if (this.exposed || this.deviceStorage != null) return false;
@@ -102,7 +94,7 @@ class CpuImage {
 	public function prepareDeviceStorage():Bool {
 		final deviceStorage = this.deviceStorage;
 		if (deviceStorage == null || !deviceStorage.isAvailable()) return false;
-		if (!this.deviceValid) this.deviceValid = deviceStorage.upload(this.packed);
+		if (!this.deviceValid) this.deviceValid = deviceStorage.upload(this.packed, 0);
 		return this.deviceValid;
 	}
 
@@ -122,7 +114,7 @@ class CpuImage {
 	/** Reads back device pixels only when a device transform made the CPU copy stale. **/
 	public function readPixels():ByteArray {
 		if (!this.cpuValid) {
-			this.deviceStorage.download(this.packed);
+			this.deviceStorage.download(this.packed, 0);
 			this.cpuValid = true;
 		}
 		return this.packed;
@@ -144,36 +136,47 @@ class CpuImage {
 		final pixels = readPixels();
 		final copy = new ByteArray(pixels.length);
 		copy.blit(0, pixels, 0, pixels.length);
-		return new CpuImage(copy, false);
+		return new CpuImage(copy, width, height);
 	}
 
-	public inline function get(index:Int):Int
-		return this.packed.get(index);
+	public inline function replacePixels(bytes:ByteArray):Void writePixels().blit(0, bytes, 0, bytes.length);
 
-	public inline function set(index:Int, value:Int):Void
-		this.packed.set(index, value);
+	public static inline function canStorePixels(count:Float):Bool return count >= 0 && count * 4 <= 0x7fffffff;
 
-	public inline function getInt32(index:Int):Int
-		return this.packed.getInt32(index);
+	/** Keeps exposed mutable byte references valid when a batch replaces graphics storage. **/
+	public function adopt(source:CpuImage):CpuImage {
+		if (!exposed) return source;
+		copyFrom(source);
+		return this;
+	}
 
-	public inline function setInt32(index:Int, value:Int):Void
-		this.packed.setInt32(index, value);
+	public function copyFrom(source:CpuImage):Void {
+		final bytes = source.readPixels();
+		writePixels().blit(0, bytes, 0, bytes.length);
+	}
 
-	public inline function getUInt16(index:Int):Int
-		return this.packed.getUInt16(index);
+	public static function fromColors(rows:Array<Array<Color>>):CpuImage {
+		final width = rows.length == 0 ? 0 : rows[0].length;
+		final image = allocate(width, rows.length, 0);
+		var index = 0;
+		for (row in rows)
+			for (color in row) image.writeColor(index++, color);
+		return image;
+	}
 
-	public inline function setUInt16(index:Int, value:Int):Void
-		this.packed.setUInt16(index, value);
+	public static function fromPixels(bytes:ByteArray, width:Int, ?height:Int):CpuImage {
+		final rows = height == null ? (width == 0 ? 0 : Math.ceil(bytes.length / (4.0 * width))) : height;
+		final image = allocate(width, rows, 0);
+		image.replacePixels(bytes);
+		return image;
+	}
 
 	public static function allocate(width:Int, height:Int, color:Color):CpuImage {
-		final bytes = new ByteArray(width * height * 4 + ImageBackend.PIXEL_OFFSET);
-		#if vision_higher_width_cap
-		bytes.setInt32(0, width);
-		#else
-		bytes.setUInt16(0, width);
-		#end
+		if (width < 0 || height < 0 || !canStorePixels(width * 1.0 * height))
+			throw new VisionError("Invalid image dimensions", "Image");
+		final bytes = new ByteArray(width * height * 4);
 		if (color != 0) {
-			var offset = ImageBackend.PIXEL_OFFSET;
+			var offset = 0;
 			while (offset < bytes.length) {
 				bytes[offset] = color.alpha;
 				bytes[offset + 1] = color.red;
@@ -182,7 +185,7 @@ class CpuImage {
 				offset += 4;
 			}
 		}
-		return new CpuImage(bytes, false);
+		return new CpuImage(bytes, width, height);
 	}
 
 	public static function apply(image:Image, operation:ImageOperation, value:Int):Void {

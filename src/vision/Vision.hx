@@ -3,7 +3,7 @@ package vision;
 import vision.algorithms.ImageHashing;
 import vision.algorithms.SeamCarving;
 import vision.ds.ByteArray;
-import vision.ds.kmeans.ColorCluster;
+import vision.ds.specifics.ColorCluster;
 import haxe.io.Bytes;
 import haxe.crypto.Sha256;
 import vision.exceptions.Unimplemented;
@@ -41,13 +41,12 @@ import vision.ds.specifics.AlgorithmSettings;
 import vision.algorithms.Perwitt;
 import vision.algorithms.Sobel;
 import vision.ds.Kernels;
-import vision.ds.canny.CannyObject;
 import vision.algorithms.Harris;
 import vision.algorithms.Hough;
 import vision.ds.Circle2D;
 import vision.ds.IntPoint2D;
 import vision.algorithms.SimpleLineDetector;
-import vision.ds.gaussian.GaussianKernelSize;
+import vision.ds.specifics.GaussianKernelSize;
 import vision.ds.Ray2D;
 import vision.algorithms.Gauss;
 import vision.ds.Point2D;
@@ -1424,8 +1423,7 @@ class Vision {
 		@return The edge detected image.
 	**/
 	public static function cannyEdgeDetection(image:Image, sigma:Float = 1, kernelSize:GaussianKernelSize = X5, lowThreshold:Float = 0.05, highThreshold:Float = 0.2):Image {
-		var cannyObject:CannyObject = image.clone().removeView();
-		return blackAndWhite(cannyObject.grayscale()
+		return blackAndWhite(Canny.grayscale(image.clone().removeView())
 			.applyGaussian(kernelSize, sigma)
 			.applySobelFilters()
 			.nonMaxSuppression()

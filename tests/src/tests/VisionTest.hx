@@ -16,7 +16,7 @@ import vision.ds.Matrix2D;
 import vision.ds.Transform2D;
 import vision.exceptions.MatrixShapeError;
 import vision.exceptions.VisionException;
-import vision.ds.gaussian.GaussianKernelSize;
+import vision.ds.specifics.GaussianKernelSize;
 
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

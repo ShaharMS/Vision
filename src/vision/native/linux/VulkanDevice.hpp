@@ -112,11 +112,11 @@ struct Device {
         }
         if (vkCreateDevice(physical, &deviceInfo, nullptr, &logical) != VK_SUCCESS) return;
         vkGetDeviceQueue(logical, family, 0, &queue);
-        VkDescriptorSetLayoutBinding bindings[3]{};
-        for (uint32_t i = 0; i < 3; ++i)
+        VkDescriptorSetLayoutBinding bindings[4]{};
+        for (uint32_t i = 0; i < 4; ++i)
             bindings[i] = {i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
         VkDescriptorSetLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        layoutInfo.bindingCount = 3;
+        layoutInfo.bindingCount = 4;
         layoutInfo.pBindings = bindings;
         if (vkCreateDescriptorSetLayout(logical, &layoutInfo, nullptr, &layout) != VK_SUCCESS) return;
         VkPipelineLayoutCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -140,7 +140,7 @@ struct Device {
         VkCommandPoolCreateInfo commandInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
         commandInfo.queueFamilyIndex = family;
         if (vkCreateCommandPool(logical, &commandInfo, nullptr, &commands) != VK_SUCCESS) return;
-        VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3};
+        VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4};
         VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         poolInfo.maxSets = 1;
         poolInfo.poolSizeCount = 1;
@@ -187,7 +187,7 @@ struct Buffer {
         auto& gpu = device();
         VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         info.size = size;
-        info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         if (vkCreateBuffer(gpu.logical, &info, nullptr, &handle) != VK_SUCCESS) return false;
         VkMemoryRequirements requirements;
         vkGetBufferMemoryRequirements(gpu.logical, handle, &requirements);
@@ -229,7 +229,8 @@ inline bool download(Buffer* buffer, unsigned char* bytes) {
 }
 
 inline bool dispatch(Buffer* source, Buffer* result, int width, int height, int mode, int value, double stepX, double stepY,
-        int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights) {
+        int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights, const unsigned char* regionBytes = nullptr, Buffer* mask = nullptr) {
+    const int* region = reinterpret_cast<const int*>(regionBytes);
     if (!source || !result || kernelWidth * kernelHeight > 81) return false;
     auto& gpu = device();
     std::lock_guard<std::mutex> lock(gpu.mutex);
@@ -238,9 +239,15 @@ inline bool dispatch(Buffer* source, Buffer* result, int width, int height, int 
         uint32_t value;
         int kernelWidth, kernelHeight, x, y, w, h;
         float stepX, stepY, weights[81];
+        int regionX, regionY, regionWidth, regionHeight, hasMask;
     } data = {source->width, source->height, width, height, mode, uint32_t(value),
               kernelWidth, kernelHeight, x, y, w, h, float(stepX), float(stepY)};
-    static_assert(sizeof(Parameters) == 95 * 4, "Shader parameters must use 32-bit words");
+    data.regionX = region ? region[0] : 0;
+    data.regionY = region ? region[1] : 0;
+    data.regionWidth = region ? region[2] : width;
+    data.regionHeight = region ? region[3] : height;
+    data.hasMask = mask != nullptr;
+    static_assert(sizeof(Parameters) == 100 * 4, "Shader parameters must use 32-bit words");
     for (int i = 0; i < kernelWidth * kernelHeight; ++i) {
         double weight;
         std::memcpy(&weight, weights + i * sizeof(double), sizeof(double));
@@ -257,9 +264,10 @@ inline bool dispatch(Buffer* source, Buffer* result, int width, int height, int 
     VkDescriptorSet descriptor;
     if (vkAllocateDescriptorSets(gpu.logical, &descriptorInfo, &descriptor) != VK_SUCCESS) return false;
     VkDescriptorBufferInfo buffers[] = {{source->handle, 0, source->size},
-        {result->handle, 0, result->size}, {parameters.handle, 0, parameters.size}};
-    VkWriteDescriptorSet writes[3]{};
-    for (uint32_t i = 0; i < 3; ++i) {
+        {result->handle, 0, result->size}, {parameters.handle, 0, parameters.size},
+        {mask ? mask->handle : source->handle, 0, mask ? mask->size : source->size}};
+    VkWriteDescriptorSet writes[4]{};
+    for (uint32_t i = 0; i < 4; ++i) {
         writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[i].dstSet = descriptor;
         writes[i].dstBinding = i;
@@ -267,7 +275,7 @@ inline bool dispatch(Buffer* source, Buffer* result, int width, int height, int 
         writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         writes[i].pBufferInfo = &buffers[i];
     }
-    vkUpdateDescriptorSets(gpu.logical, 3, writes, 0, nullptr);
+    vkUpdateDescriptorSets(gpu.logical, 4, writes, 0, nullptr);
     VkCommandBufferAllocateInfo commandInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
     commandInfo.commandPool = gpu.commands;
     commandInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
@@ -277,14 +285,24 @@ inline bool dispatch(Buffer* source, Buffer* result, int width, int height, int 
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (vkBeginCommandBuffer(command, &begin) != VK_SUCCESS) return false;
+    if (region && source != result) {
+        VkMemoryBarrier beforeCopy{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        beforeCopy.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        beforeCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0, 1, &beforeCopy, 0, nullptr, 0, nullptr);
+        VkBufferCopy copy{0, 0, source->size};
+        vkCmdCopyBuffer(command, source->handle, result->handle, 1, &copy);
+    }
     VkMemoryBarrier inputBarrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-    inputBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    inputBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
     inputBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &inputBarrier, 0, nullptr, 0, nullptr);
     vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, gpu.pipeline);
     vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, gpu.pipelineLayout, 0, 1, &descriptor, 0, nullptr);
-    vkCmdDispatch(command, (width + 15) / 16, (height + 15) / 16, 1);
+    if (data.regionWidth > 0 && data.regionHeight > 0)
+        vkCmdDispatch(command, (data.regionWidth + 15) / 16, (data.regionHeight + 15) / 16, 1);
     VkMemoryBarrier outputBarrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     outputBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     outputBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -302,10 +320,15 @@ inline bool dispatch(Buffer* source, Buffer* result, int width, int height, int 
     return status == VK_SUCCESS;
 }
 inline Buffer* filter(Buffer* source, int width, int height, int mode, int value, double stepX, double stepY,
-        int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights) {
+        int kernelWidth, int kernelHeight, int x, int y, int w, int h, const unsigned char* weights,
+        const unsigned char* regionBytes = nullptr, Buffer* mask = nullptr) {
+    const int* region = reinterpret_cast<const int*>(regionBytes);
+    const bool inPlace = region && mode >= 4 && mode <= 8;
+    if (inPlace) return dispatch(source, source, width, height, mode, value, stepX, stepY,
+        kernelWidth, kernelHeight, x, y, w, h, weights, regionBytes, mask) ? source : nullptr;
     std::unique_ptr<Buffer> result(allocate(width, height));
     return dispatch(source, result.get(), width, height, mode, value, stepX, stepY,
-        kernelWidth, kernelHeight, x, y, w, h, weights) ? result.release() : nullptr;
+        kernelWidth, kernelHeight, x, y, w, h, weights, regionBytes, mask) ? result.release() : nullptr;
 }
 inline bool composite(Buffer* target, Buffer* source, int x, int y, bool invert) {
     return dispatch(source, target, target->width, target->height, 10, invert ? 1 : 0,

@@ -1346,20 +1346,26 @@
                                                                                                                                         "exportToFile",
                                                                                                                                         "getNeighborsOfPixel",
                                                                                                                                         "getNeighborsOfPixelIter",
-                                                                                                                                        "grayscalePixel",
+                                                                                                                                        "toString",
+                                                                                                                                        "forEachPixel",
+                                                                                                                                        "forEachPixelInView",
+                                                                                                                                        "iterator",
+                                                                                                                                        "center",
+                                                                                                                                        "pixelToRelative",
+                                                                                                                                        "relativeToPixel",
                                                                                                                                         "new",
                                                                                                                                         "next",
                                                                                                                                         "hasNext"
                                                                                                                                 ],
                                                                                                         "testFile":  "tests/src/tests/ImageToolsTest.hx"
                                                                                                 },
-                                        "vision.ds.gaussian.GaussianKernelSize":  {
+                                        "vision.ds.specifics.GaussianKernelSize":  {
                                                                                                                                     "deferredMembers":  [
 
                                                                                                                                                                             ],
                                                                                                                                     "notes":  "Enum-like Gaussian kernel-size metadata is intentionally excluded from direct manual suite ownership; Gauss, Laplace, and Vision gaussian or canny coverage exercise the live consumer behavior.",
                                                                                                                                     "status":  "excluded",
-                                                                                                                                    "sourceFile":  "src/vision/ds/gaussian/GaussianKernelSize.hx",
+                                                                                                                                    "sourceFile":  "src/vision/ds/specifics/GaussianKernelSize.hx",
                                                                                                                                     "members":  [
 
                                                                                                                                                             ],
@@ -1389,18 +1395,6 @@
                                                                                                                                                           ],
                                                                                                                                   "testFile":  "tests/src/tests/MultithreadFailureTest.hx"
                                                                                                                           },
-                                        "vision.ds.canny.CannyObject":  {
-                                                                                                                "deferredMembers":  [
-
-                                                                                                                                                        ],
-                                                                                                                "notes":  "Forwarding CannyObject abstract is intentionally excluded from direct manual suite ownership; Canny and Vision canny coverage exercise the underlying Image behavior through the live consumer paths.",
-                                                                                                                "status":  "excluded",
-                                                                                                                "sourceFile":  "src/vision/ds/canny/CannyObject.hx",
-                                                                                                                "members":  [
-
-                                                                                                                                        ],
-                                                                                                                "testFile":  null
-                                                                                                        },
                                         "vision.ds.ImageView":  {
                                                                                                 "deferredMembers":  [
 
@@ -1413,7 +1407,6 @@
                                                                                                                                 "y",
                                                                                                                                 "width",
                                                                                                                                 "height",
-                                                                                                                                "shape",
                                                                                                                                 "toString"
                                                                                                                         ],
                                                                                                 "testFile":  "tests/src/tests/ImageViewTest.hx"
@@ -1572,13 +1565,13 @@
                                                                                                                 ],
                                                                                         "testFile":  "tests/src/tests/QueueTest.hx"
                                                                                 },
-                                        "vision.ds.kmeans.ColorCluster":  {
+                                        "vision.ds.specifics.ColorCluster":  {
                                                                                                                     "deferredMembers":  [
 
                                                                                                                                                             ],
                                                                                                                     "notes":  "Manual semantic suite authored under tests/src and maintained by hand.",
                                                                                                                     "status":  "manual",
-                                                                                                                    "sourceFile":  "src/vision/ds/kmeans/ColorCluster.hx",
+                                                                                                                    "sourceFile":  "src/vision/ds/specifics/ColorCluster.hx",
                                                                                                                     "members":  [
                                                                                                                                                     "centroid",
                                                                                                                                                     "items",
@@ -1841,10 +1834,8 @@
                                                                                                                                         "drawCircle",
                                                                                                                                         "fillEllipse",
                                                                                                                                         "drawEllipse",
-                                                                                                                                        "fillColorRecursive",
                                                                                                                                         "fillColor",
                                                                                                                                         "fillUntilColor",
-                                                                                                                                        "toString",
                                                                                                                                         "toFlxSprite",
                                                                                                                                         "fromFlxSprite",
                                                                                                                                         "toBitmapData",
@@ -1905,12 +1896,10 @@
                                                                                                                         "drawQuadraticBezier",
                                                                                                                         "drawCubicBezier",
                                                                                                                         "drawText",
-                                                                                                                        "loadTextFont",
                                                                                                                         "fillCircle",
                                                                                                                         "drawCircle",
                                                                                                                         "fillEllipse",
                                                                                                                         "drawEllipse",
-                                                                                                                        "fillColorRecursive",
                                                                                                                         "fillColor",
                                                                                                                         "fillUntilColor",
                                                                                                                         "clone",
@@ -1919,13 +1908,6 @@
                                                                                                                         "stamp",
                                                                                                                         "resize",
                                                                                                                         "rotate",
-                                                                                                                        "toString",
-                                                                                                                        "forEachPixel",
-                                                                                                                        "forEachPixelInView",
-                                                                                                                        "iterator",
-                                                                                                                        "center",
-                                                                                                                        "pixelToRelative",
-                                                                                                                        "relativeToPixel",
                                                                                                                         "hasView",
                                                                                                                         "setView",
                                                                                                                         "getView",
@@ -1963,18 +1945,6 @@
                                                                                                                 ],
                                                                                         "testFile":  "tests/src/tests/ImageTest.hx"
                                                                                 },
-                                        "vision.ds.ImageViewShape":  {
-                                                                                                          "deferredMembers":  [
-
-                                                                                                                                                  ],
-                                                                                                          "notes":  "Enum-like image-view metadata intentionally excluded from manual utest migration; behavior is exercised through Image and ImageView suites rather than this declaration surface.",
-                                                                                                          "status":  "excluded",
-                                                                                                          "sourceFile":  "src/vision/ds/ImageViewShape.hx",
-                                                                                                          "members":  [
-
-                                                                                                                                  ],
-                                                                                                          "testFile":  null
-                                                                                                  },
                                         "vision.formats._internal.images.JsImageLoader":  {
                                                                                                                                         "deferredMembers":  [
 
