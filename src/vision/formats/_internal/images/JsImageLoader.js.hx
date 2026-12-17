@@ -52,7 +52,7 @@ class JsImageLoader {
 		imageElement.src = url;
 
 		var promiseStatus = 2;
-		var promise = new Promise<Image>((resolve, reject) -> {
+		var promise = new Promise<js.html.ImageElement>((resolve, reject) -> {
 			imageElement.onload = () -> {
 				resolve(imageElement);
 				promiseStatus = 1;
