@@ -246,19 +246,21 @@ class CpuImage {
 		Runs an in-place CPU color transform over the destination pixels selected by the current image view. Thresholding compares the maximum RGB channel to value.
 	**/
 	public static function apply(image:Image, operation:ImageOperation, value:Int):Void {
-		image.forEachPixelInView((x, y, pixel) -> {
-			final color:Color = switch operation {
-				case Invert: Color.fromRGBA(255 - pixel.red, 255 - pixel.green, 255 - pixel.blue);
-				case SimpleGrayscale:
-					final gray = Std.int((pixel.red + pixel.green + pixel.blue) / 3);
-					Color.fromRGBA(gray, gray, gray);
-				case Grayscale:
-					final gray = Std.int(0.2126 * pixel.red + 0.7152 * pixel.green + 0.0722 * pixel.blue);
-					Color.fromRGBA(gray, gray, gray);
-				case BlackAndWhite:
-					MathTools.max(pixel.red, pixel.green, pixel.blue) > value ? Color.WHITE : Color.BLACK;
-			};
-			image.setUnsafePixel(x, y, color);
-		});
+		image.forEachPixelInView((x, y, pixel) -> image.setUnsafePixel(x, y, transformColor(pixel, operation, value)));
+	}
+
+	/** Evaluates one color operation. Used for portable execution and synchronous WebGPU read replay. **/
+	public static inline function transformColor(pixel:Color, operation:ImageOperation, value:Int):Color {
+		return switch operation {
+			case Invert: Color.fromRGBA(255 - pixel.red, 255 - pixel.green, 255 - pixel.blue);
+			case SimpleGrayscale:
+				final gray = Std.int((pixel.red + pixel.green + pixel.blue) / 3);
+				Color.fromRGBA(gray, gray, gray);
+			case Grayscale:
+				final gray = Std.int(0.2126 * pixel.red + 0.7152 * pixel.green + 0.0722 * pixel.blue);
+				Color.fromRGBA(gray, gray, gray);
+			case BlackAndWhite:
+				MathTools.max(pixel.red, pixel.green, pixel.blue) > value ? Color.WHITE : Color.BLACK;
+		};
 	}
 }

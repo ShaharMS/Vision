@@ -3,7 +3,6 @@ on: [push, pull_request, workflow_dispatch]
 
 jobs:
   package:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,6 +14,13 @@ jobs:
           Copy-Item extraParams.hxml, CHANGELOG.md, LICENSE, README.md, haxelib.json, hxformat.json, src -Destination $stage -Recurse -ErrorAction Stop
           Copy-Item tests/ci/cppia -Destination (Join-Path $stage 'cppia') -Recurse -ErrorAction Stop
           Compress-Archive -Path (Join-Path $stage '*') -DestinationPath vision.zip -ErrorAction Stop
+          $expanded = Join-Path $env:RUNNER_TEMP 'vision-release-check'
+          Expand-Archive vision.zip $expanded -ErrorAction Stop
+          $manifest = Get-Content (Join-Path $expanded 'haxelib.json') -Raw | ConvertFrom-Json
+          $expected = Get-Content haxelib.json -Raw | ConvertFrom-Json
+          if ($manifest.version -ne $expected.version) { throw "The package version differs from the source manifest." }
+          $entry = Join-Path $expanded (Join-Path $manifest.classPath 'vision/Vision.hx')
+          if (!(Test-Path $entry)) { throw "The Vision entry point is missing from the package." }
       - uses: actions/upload-artifact@v4
         with:
           name: vision-haxelib
@@ -161,15 +167,10 @@ jobs:
             fi
             if [ "$TARGET" = "hl" ]; then
               if ! command -v hl >/dev/null 2>&1; then
-                if apt-cache show hashlink >/dev/null 2>&1; then
-                  sudo apt-get install -y hashlink
-                fi
-              fi
-              if ! command -v hl >/dev/null 2>&1; then
-                sudo apt-get install -y git make build-essential libpcre2-dev libpng-dev zlib1g-dev libssl-dev libmbedtls-dev libturbojpeg0-dev libjpeg-turbo8-dev libvorbis-dev libogg-dev libsdl2-dev libgl1-mesa-dev libglu1-mesa-dev libopenal-dev libuv1-dev libsqlite3-dev
+                sudo apt-get install -y git make build-essential libpcre2-dev libpng-dev zlib1g-dev libssl-dev libmbedtls-dev libturbojpeg0-dev libjpeg-turbo8-dev libvorbis-dev libogg-dev
                 git clone --depth 1 --branch 1.15 https://github.com/HaxeFoundation/hashlink.git /tmp/hashlink
-                make -C /tmp/hashlink
-                sudo make -C /tmp/hashlink install
+                make -C /tmp/hashlink LIBS="fmt ssl"
+                sudo make -C /tmp/hashlink LIBS="fmt ssl" install
                 sudo ldconfig
               fi
               hl --version
@@ -326,7 +327,7 @@ jobs:
           haxelib setup "$RUNNER_TEMP/browser-haxelib"
           haxelib install utest 1.13.2 --always
           haxe tests/ci/drawing.hxml
-      - name: Run Canvas 2D and WebGL tests
+      - name: Run Canvas 2D, WebGL, and WebGPU tests
         run: |
           npm install --prefix "$RUNNER_TEMP/vision-browser" playwright-core@1.65.1
           node "$RUNNER_TEMP/vision-browser/node_modules/playwright-core/cli.js" install --with-deps --no-shell chromium

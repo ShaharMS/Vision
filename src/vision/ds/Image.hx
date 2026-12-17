@@ -58,8 +58,9 @@ abstract Image(ImageBackend) {
 
 		Each queued selection is snapshotted at the time of the call. Coordinates
 		remain in image space. A new-image commit returns an image without a view;
-		an in-place commit preserves this image's live selection. See the concrete
-		acceleration class for each operation's execution and fallback behavior.
+		an in-place commit preserves this image's live selection. Every queued
+		operation returns this batch as `ImageAcceleration`. The alias selects the
+		target backend, whose method documentation describes GPU support and CPU fallback.
 
 		@return A new synchronous batch targeting this image.
 	**/
@@ -1317,20 +1318,25 @@ abstract Image(ImageBackend) {
     }
     #end
 	
-	#if js
-	@:from public static function fromJsCanvas(canvas:js.html.CanvasElement):Image {
-        return ImageIO.from.framework.js.canvas(canvas);
-    }
-    @:to public function toJsCanvas():js.html.CanvasElement {
-        return ImageIO.to.framework.js.canvas(cast this);
-    }
-	@:from public static function fromJsImage(image:js.html.ImageElement):Image {
+	/** Copies a canvas into a new image. On system targets the canvas holds a pixel snapshot. **/
+	@:from public static function fromJsCanvas(canvas:JsCanvas):Image {
+		return ImageIO.from.framework.js.canvas(canvas);
+	}
+
+	/** Exports a browser canvas or an independent in-memory canvas on system targets. **/
+	@:to public function toJsCanvas():JsCanvas {
+		return ImageIO.to.framework.js.canvas(cast this);
+	}
+
+	/** Copies a loaded browser image or a system image snapshot into a new image. **/
+	@:from public static function fromJsImage(image:JsImage):Image {
 		return ImageIO.from.framework.js.image(image);
-    }
-	@:to public function toJsImage():js.html.ImageElement {
+	}
+
+	/** Exports an HTML image in browsers and an independent pixel snapshot on system targets. **/
+	@:to public function toJsImage():JsImage {
 		return ImageIO.to.framework.js.image(cast this);
-    }
-	#end
+	}
 
 	#if haxeui_core
 	@:from public static function fromHaxeUIImage(image:haxe.ui.components.Image):Image {

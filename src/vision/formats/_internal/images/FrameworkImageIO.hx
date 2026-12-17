@@ -192,7 +192,7 @@ class FrameworkImageIO {
 	/**
 		Reads a Canvas 2D raster into a new image. Zero-sized canvases return an empty raster.
 	**/
-	public static function fromJsCanvas(canvas:js.html.CanvasElement):Image {
+	public static function fromDomCanvas(canvas:js.html.CanvasElement):Image {
 		final image = new Image(canvas.width, canvas.height);
 		if (canvas.width == 0 || canvas.height == 0)
 			return image;
@@ -216,7 +216,7 @@ class FrameworkImageIO {
 	/**
 		Creates a Canvas 2D surface and draws the source image into it.
 	**/
-	public static function toJsCanvas(image:Image):js.html.CanvasElement {
+	public static function toDomCanvas(image:Image):js.html.CanvasElement {
 		final canvas = js.Browser.document.createCanvasElement();
 		canvas.width = image.width;
 		canvas.height = image.height;
@@ -226,27 +226,57 @@ class FrameworkImageIO {
 		return canvas;
 	}
 
+	#end
+
+	#if (js && !nodejs)
+	public static function fromJsCanvas(canvas:vision.ds.JsCanvas):Image return fromDomCanvas(canvas);
+	public static function toJsCanvas(image:Image):vision.ds.JsCanvas return toDomCanvas(image);
+
+	// A browser may still be decoding our data URL during a synchronous round trip.
+	static final pendingImages = new js.lib.WeakMap<{url:String, canvas:js.html.CanvasElement}>();
+
 	/**
 		Draws a loaded HTML image into a temporary canvas and imports the rendered raster.
 	**/
-	public static function fromJsImage(image:js.html.ImageElement):Image {
+	public static function fromJsImage(image:vision.ds.JsImage):Image {
+		final pending = pendingImages.get(image);
+		if (pending != null && pending.url == image.src && pending.canvas.width == image.width && pending.canvas.height == image.height)
+			return fromDomCanvas(pending.canvas);
+		if (image.width == 0 || image.height == 0) return new Image(image.width, image.height);
 		var canvas = js.Browser.document.createCanvasElement();
 		canvas.width = image.width;
 		canvas.height = image.height;
 		canvas.getContext2d().drawImage(image, 0, 0);
- 		return fromJsCanvas(canvas);
+		return fromDomCanvas(canvas);
 	}
 
 	/**
 		Creates an HTML image element with a data URL rendered from the source pixels.
 	**/
-	public static function toJsImage(image:Image):js.html.ImageElement {
-		var canvas = image.toJsCanvas();
+	public static function toJsImage(image:Image):vision.ds.JsImage {
+		var canvas = toDomCanvas(image);
 		var htmlImage = js.Browser.document.createImageElement();
-		htmlImage.src = canvas.toDataURL();
+		htmlImage.width = canvas.width;
+		htmlImage.height = canvas.height;
+		final url = canvas.toDataURL();
+		pendingImages.set(htmlImage, {url: url, canvas: canvas});
+		function release(_:js.html.Event) {
+			pendingImages.delete(htmlImage);
+			htmlImage.removeEventListener("load", release);
+			htmlImage.removeEventListener("error", release);
+		}
+		htmlImage.addEventListener("load", release);
+		htmlImage.addEventListener("error", release);
+		htmlImage.src = url;
 		return htmlImage;
 	}
+	#else
+	public static function fromJsCanvas(canvas:vision.ds.JsCanvas):Image return canvas.copy();
+	public static function toJsCanvas(image:Image):vision.ds.JsCanvas return new vision.native.ImageHandles.JsCanvasHandle(image);
+	public static function fromJsImage(element:vision.ds.JsImage):Image return element.copy();
+	public static function toJsImage(image:Image):vision.ds.JsImage return new vision.native.ImageHandles.JsImageHandle(image);
 	#end
+
 	#if (haxeui_core && (haxeui_flixel || haxeui_openfl || haxeui_heaps || haxeui_html5))
 	/**
 		Imports the HaxeUI component’sprite resource using its compiled backend adapter.

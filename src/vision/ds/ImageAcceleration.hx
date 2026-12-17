@@ -2,7 +2,7 @@ package vision.ds;
 
 #if (js && !nodejs)
 /** Concrete synchronous batch type returned by Image.accelerate() on this target. **/
-typedef ImageAcceleration = vision.native.browser.WebGLAccelerationBackend;
+typedef ImageAcceleration = vision.native.browser.WebGpuAccelerationBackend;
 #elseif (windows && ((cpp && !cppia) || (hl && vision_hashlink_screen)))
 /** Concrete synchronous batch type returned by Image.accelerate() on this target. **/
 typedef ImageAcceleration = vision.native.windows.D3D11AccelerationBackend;

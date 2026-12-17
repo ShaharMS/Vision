@@ -10,7 +10,11 @@ import vision.ds.ImageResizeAlgorithm;
 import vision.ds.Matrix2D;
 import vision.ds.Rectangle;
 
-/** Shared signatures for concrete platform image batches. **/
+/**
+	Shared signatures for concrete platform image batches. Every target supports
+	each command and returns its own batch type from every recording method.
+	See the concrete backend's documentation for GPU support and CPU fallbacks.
+**/
 interface AccelerationBackend<Self> {
 	/**
 		Queues a snapshot of an image-space selection for subsequent commands.
@@ -24,6 +28,12 @@ interface AccelerationBackend<Self> {
 		Earlier commands retain their selection; the source image's view is unchanged.
 	**/
 	function removeView():Self;
+	/** Draws horizontal, vertical or crossed scanlines in image coordinates. Returns this batch. **/
+	function crt(?options:CrtOptions):Self;
+	/** Adds repeatable monochrome grain to the selected pixels. Returns this batch. **/
+	function grain(?options:GrainOptions):Self;
+	/** Adjusts tone and color using piecewise linear RGB curves and saturation. Returns this batch. **/
+	function grade(options:GradeOptions):Self;
 	/**
 		Queues a replacement color for every pixel in the active selection.
 	**/

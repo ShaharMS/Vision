@@ -8,6 +8,7 @@ import utest.Assert;
 import vision.ds.ByteArray;
 import vision.ds.Color;
 import vision.ds.Image;
+import vision.ds.ImageAcceleration;
 import vision.ds.ImageView;
 import vision.ds.Rectangle;
 
@@ -42,10 +43,15 @@ return Color.fromRGBA(255, 255, 255, 128);
 @:visionTestId("vision.ds.Image.accelerate#blocking")
 function test_accelerate__blocking() {
 	final source = new Image(2, 2, 0xff000000);
-	final batch = source.accelerate().setPixel(1, 0, 0xff123456).invert();
+	final batch:ImageAcceleration = source.accelerate()
+		.setView(ImageView.rectangle(1, 0, 1, 1))
+		.setPixel(1, 0, 0xff123456)
+		.invert()
+		.removeView();
 	Assert.equals(0xff000000, source.getPixel(1, 0));
 	final result = batch.commit();
 	Assert.equals(0xffedcba9, result.getPixel(1, 0));
+	Assert.equals(0xff000000, result.getPixel(0, 0));
 	Assert.equals(0xff000000, source.getPixel(1, 0));
 	ExceptionAssertions.throwsType(() -> batch.commit(), vision.exceptions.VisionError);
 	source.accelerate().clear(0xffabcdef).commit(InPlace);

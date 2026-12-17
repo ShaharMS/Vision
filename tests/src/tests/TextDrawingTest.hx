@@ -30,6 +30,18 @@ class TextDrawingTest extends utest.Test {
 		Assert.isFalse(ltr.exportToBytes().compare(rtl.exportToBytes()) == 0);
 	}
 
+	/** Checks that Canvas uses the requested pixel size when it constructs the font shorthand. **/
+	@:visionTestId("vision.ds.Image.drawText#browserFontSize")
+	function test_drawText__browserFontSize() {
+		final small = new Image(180, 50);
+		final large = new Image(180, 50);
+		small.drawText(0, 0, "MMMM", {size: 10, fontFamily: "monospace"});
+		large.drawText(0, 0, "MMMM", {size: 30, fontFamily: "monospace"});
+		final smallArea = small.toArray().filter(color -> color.alpha > 0).length;
+		final largeArea = large.toArray().filter(color -> color.alpha > 0).length;
+		Assert.isTrue(smallArea > 0 && largeArea > smallArea * 3);
+	}
+
 	@:visionTestId("vision.ds.Image.drawText#invalidSize")
 	function test_drawText__throwsTypedError() {
 		final image = new Image(20, 20);

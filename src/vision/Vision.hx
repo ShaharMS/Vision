@@ -2,6 +2,9 @@ package vision;
 
 import vision.algorithms.ImageHashing;
 import vision.algorithms.SeamCarving;
+import vision.ds.specifics.CrtOptions;
+import vision.ds.specifics.GrainOptions;
+import vision.ds.specifics.GradeOptions;
 import vision.ds.ByteArray;
 import vision.ds.specifics.ColorCluster;
 import haxe.io.Bytes;
@@ -67,9 +70,9 @@ using vision.tools.ImageTools;
 using vision.algorithms.Canny;
 
 /**
-	The class where all image manipulation & computer vision functions are stored.
+	Image processing, transforms and computer vision algorithms. Each method documents whether it modifies its input.
 
-	If you're going to make extensive use of this class, it is recommended to use this as a static extension:
+	Use static extensions to call these methods directly on an image.
 
 	```haxe
 	using vision.Vision;
@@ -168,13 +171,13 @@ class Vision {
 
 
 	/**
-		Grayscales an image, by averaging the color channels of each pixel.
+		Converts selected pixels to opaque gray using weighted RGB values.
 
-		If for some reason, you want to get a lower quality grayscale, set `simpleGrayscale` to `true`.
+		The default weights are 0.2126 for red, 0.7152 for green and 0.0722 for blue.
 
 		Example:
 
-		| Original | `simpleGrayscale` | `!simpleGrayscale` default) |
+		| Original | `simpleGrayscale` | Weighted (default) |
 		|---|---|---|
 		|![Before](https://spacebubble-io.pages.dev/vision/docs/valve-original.png)|![After](https://spacebubble-io.pages.dev/vision/docs/valve-grayscale.png)|![After](https://spacebubble-io.pages.dev/vision/docs/valve-grayscale&vision_better_grayscale.png)|
 
@@ -188,7 +191,7 @@ class Vision {
 	}
 
 	/**
-		Inverts an image.
+		Inverts selected RGB channels and makes the affected pixels opaque.
 
 		Inversion is just flipping the values of each color channel - `0xFFFFFF` will turn into `0x000000`, `0xFF00FF` will turn into `0x00FF00`, etc.
 
@@ -215,9 +218,70 @@ class Vision {
 	}
 
 	/**
-		Makes an image look "old".
+		Draws horizontal, vertical or crossed scanlines in image coordinates.
+		Both uses the darker line at each intersection. The pattern starts at the image origin.
 
-		Does so by interpolating each pixel with `Color.SEPIA`.
+		```haxe
+		final result = Vision.crt(frame, {direction: Both, spacing: 3, strength: 0.3});
+		```
+
+		|Original | Horizontal | Vertical | Both|
+		|---|---|---|---|
+		|![Original](examples/original.png)|![Horizontal](examples/horizontal.png)|![Vertical](examples/vertical.png)|![Both](examples/crt.png)|
+
+		@param image Source image. Its current view limits writes.
+		@param options Line direction, spacing in pixels and peak darkness. Defaults to horizontal lines every three pixels at 30% strength.
+		@return A new image with the original dimensions and alpha, without a view. The source is preserved.
+		@throws VisionError If any option is outside its documented range.
+	**/
+	public static function crt(image:Image, ?options:CrtOptions):Image {
+		return image.accelerate().crt(options).commit();
+	}
+
+	/**
+		Adds repeatable monochrome grain to the selected pixels.
+		The same seed gives the same pattern across selections. Midtones receive the most grain.
+
+		```haxe
+		final result = Vision.grain(photo, {amount: 0.12, size: 2, seed: 17});
+		```
+
+		|Original | Grain|
+		|---|---|
+		|![Original](examples/original.png)|![Grain](examples/grain.png)|
+
+		@param image Source image. Its current view limits writes.
+		@param options Amount, size in pixels and seed. Defaults to 0.08, 1 and 0.
+		@return A new image with the original dimensions and alpha, without a view. The source is preserved.
+		@throws VisionError If any option is outside its documented range.
+	**/
+	public static function grain(image:Image, ?options:GrainOptions):Image {
+		return image.accelerate().grain(options).commit();
+	}
+
+	/**
+		Adjusts tone and color using piecewise linear RGB curves and saturation.
+		Raise the black point to fade shadows or lower blue highlights to warm a photograph. The master curve runs before the channel curves, followed by saturation and blending.
+
+		```haxe
+		final result = Vision.grade(photo, {curve: [{x: 0., y: 0.09}, {x: 1., y: 0.95}], saturation: 0.75});
+		```
+
+		|Original | Faded print|
+		|---|---|
+		|![Original](examples/original.png)|![Faded print](examples/grade.png)|
+
+		@param image Source image. Its current view limits writes.
+		@param options Normalized curves, saturation and strength. An empty object gives an identity grade.
+		@return A new image with the original dimensions and alpha, without a view. The source is preserved.
+		@throws VisionError If any option is outside its documented range.
+	**/
+	public static function grade(image:Image, options:GradeOptions):Image {
+		return image.accelerate().grade(options).commit();
+	}
+
+	/**
+		Blends selected pixels toward `Color.SEPIA`, including alpha.
 
 		| Original | `strength = 0.25` |
 		|---|---|
@@ -244,7 +308,7 @@ class Vision {
 		|![Before](https://spacebubble-io.pages.dev/vision/docs/valve-original.png)|![After](https://spacebubble-io.pages.dev/vision/docs/valve-blackAndWhite.png)|
 
 		@param image The image to be converted.
-		@param threshold The threshold for converting to black and white: `threshold` is the maximum average of the three color components, that will still be considered black. `threshold` is a value between 0 and 255. The higher the value, the more "sensitive" the conversion. Default is `128`.
+		@param threshold Largest RGB channel value that still yields black, from 0 to 255. Values above it yield white. Defaults to 128.
 		@return The converted image. The original image is modified.
 	**/
 	public static function blackAndWhite(image:Image, threshold:Int = 128):Image {
@@ -782,10 +846,10 @@ class Vision {
 		|---|---|
 		|![Before](https://spacebubble-io.pages.dev/vision/docs/valve-original.png)|![After](https://spacebubble-io.pages.dev/vision/docs/valve-whiteNoise.png)
 		
-		@param image The image to apply salt&pepper noise on
-		@param percentage How white-noisy the resulting image should be, or, the ratio between the contributions of each pixel from the original image and the white noise to the final image, from 0 to 100: a lower value will make the first image's pixels contribute more to the the final image, thus making the resulting image less noisy, and vice-versa.
-		@param whiteNoiseRange The number of shades of gray used to generate the white noise. Shouldn't really effect performance, but you may want to change it to get a "higher/lower quality" white noise.
-		@return The noisy image. The original copy is modified.
+		@param image Source image. Only selected pixels are affected.
+		@param percentage Contribution of random gray to each pixel, from 0 to 100. Defaults to 25.
+		@param whiteNoiseRange Number of gray levels to choose from. Defaults to 16.
+		@return The modified image with its original alpha.
 	**/
 	public static function whiteNoise(image:Image, percentage:Float = 25, whiteNoiseRange:WhiteNoiseRange = RANGE_16):Image {
 		var colorVector:Vector<Int> = new Vector(whiteNoiseRange);

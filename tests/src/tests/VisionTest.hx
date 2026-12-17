@@ -11,6 +11,8 @@ import vision.algorithms.Gauss;
 import vision.algorithms.Sobel;
 import vision.ds.Color;
 import vision.ds.Image;
+import vision.ds.ImageView;
+import vision.exceptions.VisionError;
 import vision.ds.Kernels;
 import vision.ds.Matrix2D;
 import vision.ds.Transform2D;
@@ -24,6 +26,61 @@ import vision.ds.specifics.GaussianKernelSize;
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class VisionTest extends utest.Test {
+@:visionTestId("vision.Vision.crt#directions")
+function test_crt__directions() {
+	final image = new Image(4, 4, 0x80c86432);
+	final horizontal = Vision.crt(image, {spacing: 2, strength: 0.5});
+	final vertical = Vision.crt(image, {spacing: 2, strength: 0.5, direction: Vertical});
+	final both = Vision.crt(image, {spacing: 2, strength: 0.5, direction: Both});
+	for (y in 0...4) for (x in 0...4) {
+		final dark = 0x80643219;
+		final original = 0x80c86432;
+		Assert.equals(original, image.getPixel(x, y));
+		Assert.equals(y % 2 == 0 ? dark : original, horizontal.getPixel(x, y));
+		Assert.equals(x % 2 == 0 ? dark : original, vertical.getPixel(x, y));
+		Assert.equals(x % 2 == 0 || y % 2 == 0 ? dark : original, both.getPixel(x, y));
+	}
+	ExceptionAssertions.throwsType(() -> Vision.crt(image, {spacing: 0}), VisionError);
+}
+
+@:visionTestId("vision.Vision.grain#repeatable")
+function test_grain__repeatable() {
+	final image = new Image(8, 8, 0x40808080);
+	final first = Vision.grain(image, {seed: 17, size: 2});
+	final second = Vision.grain(image, {seed: 18, size: 2});
+	ImageAssertions.imagesEqual(first, Vision.grain(image, {seed: 17, size: 2}));
+	var different = false;
+	for (y in 0...8) for (x in 0...8) {
+		final pixel = first.getPixel(x, y);
+		Assert.equals(64, pixel.alpha);
+		Assert.equals(pixel.red, pixel.green);
+		Assert.equals(pixel.green, pixel.blue);
+		if (pixel != second.getPixel(x, y)) different = true;
+	}
+	Assert.isTrue(different);
+	final view = ImageView.rectangle(3, 3, 2, 2);
+	final batch = image.accelerate().setView(view).grain({seed: 17, size: 2});
+	Assert.isTrue(batch.commit(InPlace) == image);
+	Assert.equals(first.getPixel(3, 3), image.getPixel(3, 3));
+	Assert.equals(0x40808080, image.getPixel(2, 3));
+	ExceptionAssertions.throwsType(() -> Vision.grain(image, {size: Math.NaN}), VisionError);
+}
+
+@:visionTestId("vision.Vision.grade#curves")
+function test_grade__curves() {
+	final image = new Image(2, 2, 0x804080c0);
+	final options:vision.ds.specifics.GradeOptions = {
+		curve: [{x: 0, y: 1}, {x: 1, y: 0}],
+		redCurve: [{x: 0, y: 0}, {x: 1, y: 0.5}]
+	};
+	final batch = image.accelerate().grade(options).grain({amount: 0}).crt({strength: 0});
+	options.redCurve[1].y = 1;
+	Assert.equals(0x80607f3f, batch.commit().getPixel(0, 0));
+	ImageAssertions.imagesEqual(image, Vision.grade(image, {}));
+	Assert.equals(0x80777777, Vision.grade(image, {saturation: 0}).getPixel(0, 0));
+	ExceptionAssertions.throwsType(() -> Vision.grade(image, {curve: [{x: 0, y: 1}, {x: 0, y: 0}]}), VisionError);
+}
+
 @:visionTestId("vision.Vision.combine#weightedMutation")
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

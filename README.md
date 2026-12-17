@@ -83,6 +83,28 @@ var blurred = image.convolve(Kernels.boxBlur());
 ```
 ---
 
+### CRT, grain and grading
+
+`Vision.crt`, `Vision.grain` and `Vision.grade` return new images. Each preserves
+alpha and only changes pixels inside the active view. The batch equivalents
+can be chained and committed together.
+
+```haxe
+final screen = Vision.crt(frame, {direction: Both, spacing: 3, strength: 0.3});
+final faded = photo.accelerate()
+    .grade({curve: [{x: 0, y: 0.09}, {x: 1, y: 0.95}], saturation: 0.75})
+    .grain({amount: 0.08, size: 2, seed: 17})
+    .commit();
+```
+
+Choose `Horizontal`, `Vertical` or `Both` for the scanlines. Grain uses image
+coordinates and a seed so repeated edits can reproduce the pattern. Grade
+maps normalized input values to output values with a master curve followed by
+optional red, green and blue curves. Finish with saturation and blend strength.
+
+These commands run on WebGPU for rectangular selections when available.
+On other backends or with a masked selection, the batch runs on the CPU.
+
 ### Image views and acceleration
 
 Views are independent regions in image coordinates. Use `ImageView.rectangle`,
@@ -126,8 +148,18 @@ reflect edits in every image that references them. Batch snapshots remain stable
 
 CPU traversal and GPU dispatch are restricted to the selection bounds. Native
 Vulkan, Metal and Direct3D transforms and convolution support cached selection
-masks. WebGL supports selected inversion, simple grayscale and thresholding.
-Backend acceleration docs identify operations that require CPU execution.
+masks. Browser transforms can use rectangular selections on WebGPU and masked
+selections on WebGL. Preparing a complex selection can take CPU time even when
+the pixel operation runs on the GPU.
+
+Every call in a chain returns the same `ImageAcceleration` object on every
+target. This alias resolves to the concrete backend so editor documentation
+shows its GPU support and CPU fallback rules. One unsupported command can make the entire batch run on the CPU.
+`Image.toJsCanvas()` and `Image.toJsImage()` return `JsCanvas` and `JsImage`.
+The corresponding `Image.fromJsCanvas()` and `Image.fromJsImage()` methods
+copy their pixels into a new image. Browsers use native DOM elements.
+System targets use independent in-memory snapshots. Code that calls browser
+DOM methods directly requires a browser.
 Geometric primitives use constant storage, path storage scales with vertices,
 and mutable masks use one bit per pixel. Compiled complex regions use one
 32-bit membership word per pixel inside their clipped bounding rectangle.
@@ -136,6 +168,39 @@ Vision files save dimensions and pixels. New exports omit selection state.
 Loading still supports legacy Vision files with 11-byte or 21-byte headers.
 
 ---
+
+### Variable fonts
+
+Load the font once, then select axes in the font’s own design units.
+
+```haxe
+final font = Font.fromBytes(fontBytes);
+final headline = font.withAxes(["wght" => 650.0]);
+final image = headline.toImage("Vision", {size: 36});
+```
+
+`getAxes()` lists the available tags and bounds. `getAxisValues()` returns the
+current coordinates. Each selected instance owns its glyph cache. TrueType and
+CFF2 glyph outlines and horizontal metrics use the selected axes. For fonts with
+language-specific shaping, pass an OpenType tag in `TextOptions.openTypeLanguage`.
+
+Portable text resolves bidirectional runs and uses the font’s OpenType
+substitution and positioning tables. The pure Haxe shaper handles joining
+scripts, Indic and Khmer syllables, and [Universal Shaping](https://learn.microsoft.com/en-us/typography/script-development/use)
+scripts such as Tibetan, Javanese, Balinese, and Sinhala.
+
+Browser Screen starts with WebGL or Canvas 2D and can switch to WebGPU when a
+device becomes available. The Screen methods stay synchronous. WebGPU draws
+keep bounded source snapshots for synchronous capture and recovery. Browser
+fullscreen must be requested from a user gesture.
+
+Use `screen.run(() -> screen.draw(image))` to deliver a frame callback on any
+target. Native `poll()` blocks for the next frame. On the browser, `run()` schedules
+the callback and returns control so the browser can present.
+
+WebGPU batches can invert, average grayscale, or threshold rectangular image
+regions. WebGL supports those operations on masked regions. The CPU handles
+weighted grayscale and operations unsupported by the available graphics backend.
 
 ### Kernels, matrices, and transforms in Vision 3
 
@@ -325,7 +390,11 @@ One of the problems i have with Haxe is the lack of non-game utilities and libra
 
 I'm not the best at everything I do, especially in fields like computer vision, with which im not the most familiar. That means there are bound to be mistakes/bugs. Because of that, every issue, pull request or code review is welcomed. **Help me make this library bigger and better for everyone :)**
 
-### About Documentation 
+### About Documentation
+
+Install Dox with `haxelib install dox 1.6.0` and run `haxe docs.hxml` from the
+repository root. Open `bin/docs/index.html` to browse the shared API generated
+from the Haxe interpreter and browser builds.
 
 One of the things I can't stand with libraries similar to this one is the lack of docs, and unclear, obfuscated code.
 

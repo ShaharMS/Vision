@@ -1,38 +1,26 @@
 package vision.native.portable;
 
-import vision.ds.Line2D;
-import vision.ds.Point2D;
+import vision.ds.specifics.CrtOptions;
+import vision.ds.specifics.GrainOptions;
+import vision.ds.specifics.GradeOptions;
 import vision.ds.Circle2D;
 import vision.ds.Color;
 import vision.ds.Image;
-import vision.ds.ImageView;
 import vision.ds.ImageResizeAlgorithm;
+import vision.ds.ImageView;
+import vision.ds.Line2D;
 import vision.ds.Matrix2D;
+import vision.ds.Point2D;
 import vision.ds.Rectangle;
-import vision.ds.specifics.AccelerationBackend;
-import vision.ds.specifics.ImageCommand;
 import vision.ds.specifics.ImageCommitMode;
-import vision.exceptions.VisionError;
+import vision.native.ImageBatch;
 
 /**
-	An ordered, single-use image batch.
-	Commands execute against packed CPU pixels when committed.
-	Mutable parameters are copied when recorded. The source is read at commit.
+	A synchronous image batch for targets using packed CPU pixels.
+	Every command in this backend uses the portable Haxe implementation.
+	View snapshots and selection masks are also prepared on the CPU.
 **/
-class CpuAccelerationBackend implements AccelerationBackend<CpuAccelerationBackend> {
-	final source:Image;
-	final initialView:Null<ImageView>;
-	final commands:Array<ImageCommand> = [];
-	var closed = false;
-
-	/** Opens a batch without changing the image. **/
-	public function new(source:Image) {
-		this.source = source;
-		final view = source.getView();
-		if (view != null) view.compile(source.width, source.height);
-		initialView = view == null ? null : view.snapshot();
-	}
-
+class CpuAccelerationBackend extends ImageBatch<CpuAccelerationBackend> {
 	/**
 		Queues a selection change affecting only commands recorded after this call.
 		The view is snapshotted synchronously now, before commit: later edits to it
@@ -43,18 +31,17 @@ class CpuAccelerationBackend implements AccelerationBackend<CpuAccelerationBacke
 		Selection changes are local to the batch and never replace the source image's
 		live view, including when committed in place. A new-image commit has no view.
 		Filters restrict destination writes but may read neighboring unselected pixels.
-		Canvas crop translates the selection; canvas resize scales it. Selection-aware
-		GPU operations clip dispatch to its bounds and use masks for complex regions;
-		unsupported operations use the documented CPU implementation.
+		Canvas crop translates the selection. Canvas resize scales it.
+
+		**CPU preparation.** Snapshots the selection in Haxe. A procedural or complex view can
+		require rasterizing a mask.
 
 		@param view Region to snapshot. Null selects the entire current canvas;
 		an explicitly empty view permits no selection-aware writes.
 		@return This batch for chaining. No queued pixel operation runs until commit.
 	**/
-	public function setView(view:Null<ImageView>):CpuAccelerationBackend {
-		if (view != null) view.compile(source.width, source.height);
-		return record(SelectView(view == null ? null : view.snapshot()));
-	}
+	override public function setView(view:Null<ImageView>):CpuAccelerationBackend
+		return super.setView(view);
 
 	/**
 		Queues removal of the batch selection for subsequent commands.
@@ -62,144 +49,212 @@ class CpuAccelerationBackend implements AccelerationBackend<CpuAccelerationBacke
 		on the current canvas. Earlier commands retain their previous selection.
 		Does not remove the source image's live view or change any view object.
 
+		**CPU recording.** Queues a selection reset.
+
 		@return This batch for chaining; execution remains deferred until commit.
 	**/
-	public function removeView():CpuAccelerationBackend return record(SelectView(null));
-
-	/** Replaces every pixel inside the active view. Executes with packed pixels when committed. **/
-	public function clear(color:Color):CpuAccelerationBackend {
-		return record(Clear(color));
-	}
-
-	/** Queues a checked replacement pixel write. Executes with packed pixels when committed. **/
-	public function setPixel(x:Int, y:Int, color:Color):CpuAccelerationBackend {
-		return record(SetPixel(x, y, color));
-	}
-
-	/** Queues a line in image coordinates. Executes with packed pixels when committed. **/
-	public function drawLine(line:Line2D, color:Color):CpuAccelerationBackend {
-		return record(DrawLine(new Line2D(line.start.copy(), line.end.copy()), color));
-	}
-
-	/** Queues the outline of an image-space rectangle. Executes with packed pixels when committed. **/
-	public function drawRect(bounds:Rectangle, color:Color):CpuAccelerationBackend {
-		return record(DrawRectangle(copyBounds(bounds), color));
-	}
-
-	/** Queues an outlined circle. Executes with packed pixels when committed. **/
-	public function drawCircle(circle:Circle2D, color:Color):CpuAccelerationBackend {
-		return record(Ellipse(Math.round(circle.center.x), Math.round(circle.center.y), Math.round(circle.radius), Math.round(circle.radius), color, false));
-	}
-
-	/** Queues a filled circle. Executes with packed pixels when committed. **/
-	public function fillCircle(circle:Circle2D, color:Color):CpuAccelerationBackend {
-		return record(Ellipse(Math.round(circle.center.x), Math.round(circle.center.y), Math.round(circle.radius), Math.round(circle.radius), color, true));
-	}
-
-	/** Queues an outlined ellipse. Executes with packed pixels when committed. **/
-	public function drawEllipse(center:Point2D, radiusX:Float, radiusY:Float, color:Color):CpuAccelerationBackend {
-		return record(Ellipse(Math.round(center.x), Math.round(center.y), Math.round(radiusX), Math.round(radiusY), color, false));
-	}
-
-	/** Queues a filled ellipse. Executes with packed pixels when committed. **/
-	public function fillEllipse(center:Point2D, radiusX:Float, radiusY:Float, color:Color):CpuAccelerationBackend {
-		return record(Ellipse(Math.round(center.x), Math.round(center.y), Math.round(radiusX), Math.round(radiusY), color, true));
-	}
-
-	/** Queues a canvas crop. Reads the whole source rectangle and translates the batch selection. Executes on the CPU. **/
-	public function crop(bounds:Rectangle):CpuAccelerationBackend {
-		return record(Crop(copyBounds(bounds)));
-	}
+	override public function removeView():CpuAccelerationBackend
+		return super.removeView();
 
 	/**
-		Queues an alpha-blended stamp at the given image coordinate. The source image reference is retained through commit. This operation uses the CPU implementation.
+		Replaces every pixel inside the active view.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
 	**/
-	public function blit(source:Image, x:Int, y:Int):CpuAccelerationBackend {
-		return record(Blit(source, x, y));
-	}
-
-	/** Queues an RGBA replacement fill using image coordinates and the active view. **/
-	public function fillRect(bounds:Rectangle, color:Color):CpuAccelerationBackend {
-		return record(FillRectangle({x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height}, color));
-	}
-
-	/** Queues canvas resampling and scales the batch selection with the canvas. The entire canvas is resampled. **/
-	public function resize(width:Int, height:Int, algorithm:ImageResizeAlgorithm):CpuAccelerationBackend {
-		if (width < 0 || height < 0) throw new VisionError("Resize dimensions must be nonnegative.", "Image batch");
-		return record(Resize(width, height, algorithm));
-	}
-
-	/** Queues an odd-sized RGB kernel with clamped borders and preserved alpha. **/
-	public function convolve(kernel:Matrix2D):CpuAccelerationBackend {
-		return record(Convolve(kernel.clone()));
-	}
-
-	/** Queues a horizontal pass with clamped borders, rounded RGB, and preserved alpha. **/
-	public function convolveHorizontal(weights:Array<Float>):CpuAccelerationBackend {
-		return axis(weights, false);
-	}
-
-	/** Queues a vertical pass with clamped borders, rounded RGB, and preserved alpha. **/
-	public function convolveVertical(weights:Array<Float>):CpuAccelerationBackend {
-		return axis(weights, true);
-	}
-
-	/** Queues RGB inversion with opaque alpha. **/
-	public function invert():CpuAccelerationBackend return record(Transform(Invert, 0));
-
-	/** Queues grayscale conversion. Simple mode averages the RGB channels. **/
-	public function grayscale(simple:Bool = false):CpuAccelerationBackend {
-		return record(Transform(simple ? SimpleGrayscale : Grayscale, 0));
-	}
-
-	/** Queues a binary threshold against the largest RGB channel. **/
-	public function threshold(level:Int):CpuAccelerationBackend return record(Transform(BlackAndWhite, level));
-
-	/** Executes the batch once. In-place commit preserves the identity of the source. **/
-	public function commit(mode:ImageCommitMode = NewImage):Image {
-		checkOpen();
-		closed = true;
-
-		return execute(mode);
-	}
+	override public function clear(color:Color):CpuAccelerationBackend
+		return super.clear(color);
 
 	/**
-		Runs the recorded commands through the portable executor.
+		Queues a checked replacement pixel write.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
 	**/
-	function execute(mode:ImageCommitMode):Image return CpuBatchExecutor.execute(source, commands, mode, initialView);
+	override public function setPixel(x:Int, y:Int, color:Color):CpuAccelerationBackend
+		return super.setPixel(x, y, color);
 
 	/**
-		Validates finite, odd-length weights, copies them, and records a one-axis convolution.
+		Queues a line in image coordinates.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
 	**/
-	function axis(weights:Array<Float>, vertical:Bool):CpuAccelerationBackend {
-		if (weights.length == 0 || weights.length % 2 == 0)
-			throw new VisionError("Filter weights must have positive odd length.", "Image batch");
-		for (weight in weights)
-			if (#if !static weight == null || #end !Math.isFinite(weight))
-				throw new VisionError("Filter weights must be finite.", "Image batch");
-		return record(ConvolveAxis(weights.copy(), vertical));
-	}
+	override public function drawLine(line:Line2D, color:Color):CpuAccelerationBackend
+		return super.drawLine(line, color);
 
 	/**
-		Copies an input rectangle so later caller edits do not alter the recorded bounds.
+		Queues the outline of an image-space rectangle.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
 	**/
-	static function copyBounds(bounds:Rectangle):Rectangle {
-		return {x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height};
-	}
+	override public function drawRect(bounds:Rectangle, color:Color):CpuAccelerationBackend
+		return super.drawRect(bounds, color);
 
 	/**
-		Appends a command to the open batch and returns the batch for chaining.
+		Queues an outlined circle.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
 	**/
-	function record(command:ImageCommand):CpuAccelerationBackend {
-		checkOpen();
-		commands.push(command);
-		return this;
-	}
+	override public function drawCircle(circle:Circle2D, color:Color):CpuAccelerationBackend
+		return super.drawCircle(circle, color);
 
 	/**
-		Raises VisionError after the batch has been committed.
+		Queues a filled circle.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
 	**/
-	function checkOpen():Void {
-		if (closed) throw new VisionError("This image batch is already committed.", "Image batch");
-	}
+	override public function fillCircle(circle:Circle2D, color:Color):CpuAccelerationBackend
+		return super.fillCircle(circle, color);
+
+	/**
+		Queues an outlined ellipse.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
+	**/
+	override public function drawEllipse(center:Point2D, radiusX:Float, radiusY:Float, color:Color):CpuAccelerationBackend
+		return super.drawEllipse(center, radiusX, radiusY, color);
+
+	/**
+		Queues a filled ellipse.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
+	**/
+	override public function fillEllipse(center:Point2D, radiusX:Float, radiusY:Float, color:Color):CpuAccelerationBackend
+		return super.fillEllipse(center, radiusX, radiusY, color);
+
+	/**
+		Queues a canvas crop. Reads the whole source rectangle and translates the batch selection.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
+	**/
+	override public function crop(bounds:Rectangle):CpuAccelerationBackend
+		return super.crop(bounds);
+
+	/**
+		Queues an alpha-blended stamp at the given image coordinate. The source image reference is
+		retained through commit.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
+	**/
+	override public function blit(source:Image, x:Int, y:Int):CpuAccelerationBackend
+		return super.blit(source, x, y);
+
+	/**
+		Queues an RGBA replacement fill using image coordinates and the active view.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
+	**/
+	override public function fillRect(bounds:Rectangle, color:Color):CpuAccelerationBackend
+		return super.fillRect(bounds, color);
+
+	/**
+		Queues canvas resampling and scales the batch selection with the canvas. The entire canvas
+		is resampled.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
+	**/
+	override public function resize(width:Int, height:Int, algorithm:ImageResizeAlgorithm):CpuAccelerationBackend
+		return super.resize(width, height, algorithm);
+
+	/**
+		Queues an odd-sized RGB kernel with clamped borders and preserved alpha.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
+	**/
+	override public function convolve(kernel:Matrix2D):CpuAccelerationBackend
+		return super.convolve(kernel);
+
+	/**
+		Queues a horizontal pass with clamped borders, rounded RGB, and preserved alpha.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
+	**/
+	override public function convolveHorizontal(weights:Array<Float>):CpuAccelerationBackend
+		return super.convolveHorizontal(weights);
+
+	/**
+		Queues a vertical pass with clamped borders, rounded RGB, and preserved alpha.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
+	**/
+	override public function convolveVertical(weights:Array<Float>):CpuAccelerationBackend
+		return super.convolveVertical(weights);
+
+	/**
+		Draws horizontal, vertical or crossed scanlines in image coordinates. Queues a snapshot of the options and preserves alpha.
+
+		**CPU execution.** The portable executor applies this filter at commit.
+		@return This batch for chaining.
+	**/
+	override public function crt(?options:CrtOptions):CpuAccelerationBackend
+		return super.crt(options);
+
+	/**
+		Adds repeatable monochrome grain to the selected pixels. Queues a snapshot of the options and preserves alpha.
+
+		**CPU execution.** The portable executor applies this filter at commit.
+		@return This batch for chaining.
+	**/
+	override public function grain(?options:GrainOptions):CpuAccelerationBackend
+		return super.grain(options);
+
+	/**
+		Adjusts tone and color using piecewise linear RGB curves and saturation. Queues a snapshot of the options and preserves alpha.
+
+		**CPU execution.** The portable executor applies this filter at commit.
+		@return This batch for chaining.
+	**/
+	override public function grade(options:GradeOptions):CpuAccelerationBackend
+		return super.grade(options);
+
+	/**
+		Queues RGB inversion with opaque alpha.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
+	**/
+	override public function invert():CpuAccelerationBackend
+		return super.invert();
+
+	/**
+		Queues grayscale conversion. Simple mode averages the RGB channels.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
+	**/
+	override public function grayscale(simple:Bool = false):CpuAccelerationBackend
+		return super.grayscale(simple);
+
+	/**
+		Queues a binary threshold against the largest RGB channel.
+
+		**CPU execution.** Queues the command for the portable Haxe executor. Pixel processing runs
+		at commit.
+	**/
+	override public function threshold(level:Int):CpuAccelerationBackend
+		return super.threshold(level);
+
+	/**
+		Executes the batch once. In-place commit preserves the identity of the source.
+
+		**CPU execution.** Applies the entire batch synchronously using the portable Haxe executor.
+	**/
+	override public function commit(mode:ImageCommitMode = NewImage):Image
+		return super.commit(mode);
+
+	/** Applies all recorded commands on the CPU. **/
+	function execute(mode:ImageCommitMode):Image return executeOnCpu(mode);
 }

@@ -4,11 +4,31 @@ import haxe.ds.IntMap;
 import vision.formats._internal.fonts.FontData.FontLigature;
 
 /**
+	A glyph slot tracks its source index while OpenType expands, merges, or
+	reorders slots. Keeping the object identity lets a contextual lookup keep
+	pointing to the correct input even after a previous lookup grows the run.
+**/
+class SubstitutionGlyph {
+	public var id:Int;
+	public final source:Int;
+	public var component = -1;
+	public var substituted = false;
+	/** True when a ligature lookup merged input glyphs into this slot. **/
+	public var ligated = false;
+	/** True for slots after the first output of a multiple substitution. **/
+	public var extraOutput = false;
+
+	public function new(id:Int, source:Int) {
+		this.id = id;
+		this.source = source;
+	}
+}
+
+/**
 	Applies supported OpenType glyph substitutions to a script run. A feature
 	selects a list of lookups. A lookup can replace one glyph, collapse a ligature,
 	or match surrounding glyphs before applying another lookup. Substitution
-	works on the existing glyph slots so script-form and component tracking can
-	follow the same positions.
+	preserves source indices and ligature components while changing the glyph run.
 **/
 @:noCompletion
 class OpenTypeSubstitutions {
@@ -20,39 +40,51 @@ class OpenTypeSubstitutions {
 	/**
 		Indexes the substitution lookups active for the requested script.
 	**/
-	public function new(gsub:FontTable, gdef:Null<FontTable>, script:String, font:FontData) {
-		layout = new OpenTypeLookups(gsub, gdef, script);
+	public function new(gsub:FontTable, gdef:Null<FontTable>, script:String, font:FontData, ?language:String) {
+		layout = new OpenTypeLookups(gsub, gdef, script, font.variations.normalized, language);
 		this.font = font;
 	}
 
-	/**
-		Applies the selected feature in place. Optional form tags restrict eligible positions, and optional arrays receive substitution and component information.
-	**/
-	public function apply(tag:String, glyphs:Array<Int>, ?forms:Array<String>, ?substituted:Array<Bool>, ?components:Array<Int>):Void {
-		applyLookups(layout.feature(tag), glyphs, tag, forms, substituted, components);
+	/** Applies a feature to the current run. Optional form tags are indexed by source position. **/
+	public function apply(tag:String, glyphs:Array<SubstitutionGlyph>, ?formAt:Int->String):Void {
+		applyLookups(layout.feature(tag), glyphs, tag, formAt);
 	}
 
-	/**
-		Combines required and optional contextual features and applies their distinct lookups in font order.
-	**/
-	public function applyContext(glyphs:Array<Int>):Void {
+	/** Applies a shaping stage in font lookup order, visiting a shared lookup only once. **/
+	public function applyGroup(tags:Array<String>, glyphs:Array<SubstitutionGlyph>):Void {
+		final seen = new IntMap<Bool>();
+		final lookups = [];
+		for (tag in tags) for (lookup in layout.feature(tag)) {
+			if (seen.exists(lookup)) continue;
+			seen.set(lookup, true);
+			lookups.push(lookup);
+		}
+		lookups.sort((first, second) -> first - second);
+		applyLookups(lookups, glyphs, "");
+	}
+
+	/** Applies distinct required and optional contextual lookups in font order. **/
+	public function applyContext(glyphs:Array<SubstitutionGlyph>):Void {
 		final required = layout.feature("rclt");
 		final lookups = required.concat(layout.feature("calt").filter(id -> !required.contains(id)));
 		lookups.sort((a, b) -> a - b);
 		applyLookups(lookups, glyphs, "");
 	}
 
-	/**
-		Traverses each selected lookup over the glyph array, honoring an optional per-position form filter.
-	**/
-	function applyLookups(lookups:Array<Int>, glyphs:Array<Int>, tag:String, ?forms:Array<String>, ?substituted:Array<Bool>, ?components:Array<Int>):Void {
+	/** Visits the existing slots in lookup order. A multiple substitution's output is not input to the same lookup. **/
+	function applyLookups(lookups:Array<Int>, glyphs:Array<SubstitutionGlyph>, tag:String, ?formAt:Int->String):Void {
 		for (id in lookups) {
-			var i = 0;
-			while (i < glyphs.length) {
-				if (forms == null || forms[i] == tag) {
-					if (applyAt(id, glyphs, i, 0, components) && substituted != null) substituted[i] = true;
-				}
-				i++;
+			final lookup = layout.lookup(id);
+			if (lookup == 0) continue;
+			final type = layout.table.u16(lookup);
+			final extension = type == 7 && layout.table.u16(lookup + 4) != 0 ? lookup + layout.table.u16(lookup + 6) : 0;
+			final reversed = type == 8 || (extension != 0 && layout.table.u16(extension + 2) == 8);
+			var index = reversed ? glyphs.length - 1 : 0;
+			while (index >= 0 && index < glyphs.length) {
+				final slot = glyphs[index];
+				final length = glyphs.length;
+				if ((formAt == null || formAt(slot.source) == tag) && applyAt(id, glyphs, index, 0)) slot.substituted = true;
+				index += reversed ? -1 : 1 + glyphs.length - length;
 			}
 		}
 	}
@@ -60,20 +92,21 @@ class OpenTypeSubstitutions {
 	/**
 		Attempts one lookup at a glyph position, skipping unsupported flags and enforcing the contextual recursion limit.
 	**/
-	function applyAt(id:Int, glyphs:Array<Int>, index:Int, depth:Int, components:Null<Array<Int>>):Bool {
-		if (depth >= MAX_CONTEXT_DEPTH) return false;
+	function applyAt(id:Int, glyphs:Array<SubstitutionGlyph>, index:Int, depth:Int):Bool {
+		if (depth >= MAX_CONTEXT_DEPTH || glyphs.length > 65536) return false;
 		final table = layout.table;
 		final lookup = layout.lookup(id);
 		if (lookup == 0) return false;
 		final flags = table.u16(lookup + 2);
-		if (glyphs[index] < 0 || (flags & 0xfff0) != 0 || layout.ignored(glyphs[index], flags)) return false;
+		final markFilter = layout.markFilter(lookup, flags);
+		if (glyphs[index].id < 0 || layout.ignored(glyphs[index].id, flags, markFilter)) return false;
 		/**
 			Finds the next glyph slot that this lookup does not ignore. Returns -1 at the end of the run.
 		**/
 		function next(from:Int, step:Int, flags:Int):Int {
 			var i = from + step;
 			while (i >= 0 && i < glyphs.length) {
-				if (!layout.ignored(glyphs[i], flags)) return i;
+				if (!layout.ignored(glyphs[i].id, flags, markFilter)) return i;
 				i += step;
 			}
 			return -1;
@@ -87,15 +120,35 @@ class OpenTypeSubstitutions {
 			}
 			switch type {
 				case 1:
-					final covered = layout.coverage(subtableOffset + table.u16(subtableOffset + 2), glyphs[index]);
+					final covered = layout.coverage(subtableOffset + table.u16(subtableOffset + 2), glyphs[index].id);
 					if (covered < 0) continue;
 					final replacement = switch table.u16(subtableOffset) {
-						case 1: (glyphs[index] + table.i16(subtableOffset + 4)) & 0xffff;
+						case 1: (glyphs[index].id + table.i16(subtableOffset + 4)) & 0xffff;
 						case 2: covered < table.u16(subtableOffset + 4) ? table.u16(subtableOffset + 6 + covered * 2) : -1;
 						default: -1;
 					};
 					if (replacement < 0 || replacement >= font.glyphCount) continue;
-					glyphs[index] = replacement;
+					glyphs[index].id = replacement;
+					return true;
+				case 2, 3:
+					if (table.u16(subtableOffset) != 1) continue;
+					final covered = layout.coverage(subtableOffset + table.u16(subtableOffset + 2), glyphs[index].id);
+					if (covered < 0 || covered >= table.u16(subtableOffset + 4)) continue;
+					final sequence = subtableOffset + table.u16(subtableOffset + 6 + covered * 2);
+					final count = table.u16(sequence);
+					if ((type == 3 && count == 0) || (type == 2 && count > 65536 - glyphs.length + 1)) continue;
+					final replacements = [for (entry in 0...(type == 3 ? 1 : count)) table.u16(sequence + 2 + entry * 2)];
+					if (Lambda.exists(replacements, replacement -> replacement >= font.glyphCount)) continue;
+					final slot = glyphs[index];
+					slot.id = replacements.length == 0 ? -1 : replacements[0];
+					if (replacements.length > 1) slot.ligated = false;
+					for (entry in 1...replacements.length) {
+						final added = new SubstitutionGlyph(replacements[entry], slot.source);
+						added.component = slot.component;
+						added.substituted = true;
+						added.extraOutput = true;
+						glyphs.insert(index + entry, added);
+					}
 					return true;
 				case 4:
 					var rules = ligatures.get(subtableOffset);
@@ -104,44 +157,69 @@ class OpenTypeSubstitutions {
 						font.readLigatureSet(table, subtableOffset, rules);
 						ligatures.set(subtableOffset, rules);
 					}
-					final candidates = rules.get(glyphs[index]);
+					final candidates = rules.get(glyphs[index].id);
 					if (candidates == null) continue;
 					for (rule in candidates) {
 						final matched = [];
 						var position = index;
 						for (expected in rule.following) {
 							position = next(position, 1, flags);
-							if (position < 0 || glyphs[position] != expected) break;
+							if (position < 0 || glyphs[position].id != expected) break;
 							matched.push(position);
 						}
 						if (matched.length != rule.following.length) continue;
-						glyphs[index] = rule.replacement;
+						glyphs[index].id = rule.replacement;
+						glyphs[index].ligated = true;
 						// Keep logical indices stable for later contextual rules and fallback.
 						var previous = index;
 						for (part in 0...matched.length) {
 							final position = matched[part];
-							if (components != null)
-								for (mark in previous + 1...position) components[mark] = part;
-							glyphs[position] = -1;
+							for (mark in previous + 1...position)
+								if (layout.glyphClass(glyphs[mark].id) == 3) glyphs[mark].component = part;
+							glyphs[position].id = -1;
 							previous = position;
 						}
-						if (components != null) {
-							var mark = previous + 1;
-							while (mark < glyphs.length && layout.glyphClass(glyphs[mark]) == 3)
-								components[mark++] = matched.length;
-						}
+						var mark = previous + 1;
+						while (mark < glyphs.length && layout.glyphClass(glyphs[mark].id) == 3)
+							glyphs[mark++].component = matched.length;
 						return true;
 					}
-				case 6:
-					if (table.u16(subtableOffset) != 3) continue;
-					final match = layout.context(subtableOffset, glyphs, index, flags, next);
+				case 5, 6:
+					final ids = [for (glyph in glyphs) glyph.id];
+					final match = layout.context(subtableOffset, ids, index, flags, next, type == 6);
 					if (match == null) continue;
-					for (j in 0...table.u16(match.records)) {
-						final record = match.records + 2 + j * 4;
-						final position = table.u16(record);
-						if (position < match.inputs.length && glyphs[match.inputs[position]] >= 0)
-							applyAt(table.u16(record + 2), glyphs, match.inputs[position], depth + 1, components);
+					final inputs = [for (position in match.inputs) glyphs[position]];
+					for (j in 0...match.count) {
+						final record = match.records + j * 4;
+						final input = table.u16(record);
+						if (input >= inputs.length || inputs[input].id < 0) continue;
+						final slot = inputs[input];
+						final position = glyphs.indexOf(slot);
+						if (position >= 0 && applyAt(table.u16(record + 2), glyphs, position, depth + 1)) slot.substituted = true;
 					}
+					return true;
+				case 8:
+					if (table.u16(subtableOffset) != 1) continue;
+					final covered = layout.coverage(subtableOffset + table.u16(subtableOffset + 2), glyphs[index].id);
+					if (covered < 0) continue;
+					var row = subtableOffset + 4;
+					var matched = true;
+					for (step in [-1, 1]) {
+						final count = table.u16(row);
+						row += 2;
+						var position = index;
+						for (_ in 0...count) {
+							final coverage = subtableOffset + table.u16(row);
+							row += 2;
+							if (!matched) continue;
+							position = next(position, step, flags);
+							matched = position >= 0 && layout.coverage(coverage, glyphs[position].id) >= 0;
+						}
+					}
+					if (!matched || covered >= table.u16(row)) continue;
+					final replacement = table.u16(row + 2 + covered * 2);
+					if (replacement >= font.glyphCount) continue;
+					glyphs[index].id = replacement;
 					return true;
 				default:
 			}

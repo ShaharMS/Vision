@@ -83,7 +83,7 @@ class CanvasRenderer {
 interface CanvasScreenRenderer {
 	/** Composites the image at a canvas position. **/
 	function draw(image:Image, x:Int, y:Int):Void;
-	/** Composites at a canvas position after inverting RGB while preserving source alpha. **/
+	/** Composites the result of Vision inversion while leaving the source image unchanged. **/
 	function drawInverted(image:Image, x:Int, y:Int):Void;
 	/** Replaces the canvas contents with one color. **/
 	function clear(color:Color):Void;

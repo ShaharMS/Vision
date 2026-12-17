@@ -3,6 +3,10 @@ package vision.formats._internal.fonts;
 import haxe.iterators.StringIteratorUnicode;
 import haxe.ds.IntMap;
 import vision.formats._internal.fonts.FontData.FontLigature;
+import vision.formats._internal.fonts.OpenTypeSubstitutions.SubstitutionGlyph;
+import vision.formats._internal.fonts.unicode.BidiParagraph;
+import vision.formats._internal.fonts.unicode.UnicodeProperties;
+import vision.formats._internal.fonts.unicode.UseSyllables;
 
 /**
 	A glyph ID with the script, direction and component information needed by positioning.
@@ -12,6 +16,7 @@ typedef ShapedGlyph = {
 	final script:String;
 	final rtl:Bool;
 	final component:Int;
+	final run:Int;
 }
 
 /**
@@ -27,8 +32,8 @@ private typedef TextRun = {
 	Maps Unicode text to glyphs for portable horizontal text drawing.
 	Group characters by script and direction, apply each script’s substitutions,
 	then arrange runs and glyphs in display order. A second pass applies
-	positioning rules such as mark attachment. The direction logic handles the
-	supported runs using local context and a paragraph direction.
+	positioning rules such as mark attachment. Unicode bidirectional rules resolve
+	levels within the paragraph before its runs are placed in drawing order.
 **/
 @:noCompletion
 class TextShaper {
@@ -75,78 +80,58 @@ class TextShaper {
 	/**
 		Returns only the glyph IDs produced by the shaping pipeline.
 	**/
-	public static function shape(line:String, font:FontData, rightToLeft:Bool, useLigatures:Bool):Array<Int> {
-		return [for (glyph in shapeGlyphs(line, font, rightToLeft, useLigatures)) glyph.id];
+	public static function shape(line:String, font:FontData, rightToLeft:Bool, useLigatures:Bool, ?language:String):Array<Int> {
+		return [for (glyph in shapeGlyphs(line, font, rightToLeft, useLigatures, language)) glyph.id];
 	}
 
 	/**
 		Classifies code points, resolves neutral directions from surrounding text, groups script runs, and applies the supported shaping rules. Returns glyphs in drawing order.
 	**/
-	public static function shapeGlyphs(line:String, font:FontData, rightToLeft:Bool, useLigatures:Bool):Array<ShapedGlyph> {
+	public static function shapeGlyphs(line:String, font:FontData, rightToLeft:Bool, useLigatures:Bool, ?language:String):Array<ShapedGlyph> {
 		final codes = [for (code in new StringIteratorUnicode(line)) code];
-		final directions = [for (code in codes) direction(code)];
-		final base = rightToLeft ? 1 : 0;
-		var strong = base;
-		final context = [for (directionClass in directions) {
-			if (directionClass == 0 || directionClass == 1) strong = directionClass;
-			directionClass == 2 ? strong : directionClass;
-		}];
-		var previous = base;
-		var i = 0;
-		while (i < context.length) {
-			if (context[i] != -1) {
-				previous = context[i++];
-				continue;
-			}
-			final start = i;
-			while (i < context.length && context[i] == -1) i++;
-			final next = i < context.length ? context[i] : base;
-			for (j in start...i) context[j] = previous == next ? previous : base;
+		final bidi = new BidiParagraph(codes, rightToLeft);
+		final scripts = [for (code in codes) scriptFor(code)];
+		var nextScript = "";
+		var index = scripts.length;
+		while (index > 0) {
+			index--;
+			if (scripts[index] == "") scripts[index] = nextScript;
+			else nextScript = scripts[index];
 		}
-
 		final runs:Array<TextRun> = [];
 		var run:TextRun = null;
 		var previousScript = "";
-		for (i in 0...codes.length) {
-			final level = directions[i] == 2 && context[i] == 1 ? 2 : context[i] == 1 ? 1 : rightToLeft ? 2 : 0;
-			var script = scriptFor(codes[i]);
-			if (script == "") script = previousScript;
-			if (script == "") {
-				for (j in i + 1...codes.length) {
-					script = scriptFor(codes[j]);
-					if (script != "") break;
-				}
+		for (index in 0...codes.length) {
+			final code = codes[index];
+			final joinControl = code == 0x200c || code == 0x200d;
+			if (BidiParagraph.formatting(code)) {
+				if (code >= 0x2066 && code <= 0x2069) run = null;
+				continue;
 			}
+			var level = bidi.levels[index];
+			if (level < 0) {
+				if (!joinControl || run == null) continue;
+				level = run.level;
+			}
+			var script = scriptFor(code);
+			if (script == "") script = previousScript == "" ? scripts[index] : previousScript;
 			if (run == null || run.level != level || run.script != script) {
 				run = {codes: [], level: level, script: script};
 				runs.push(run);
 			}
-			run.codes.push(codes[i]);
+			final mirror = (level & 1) == 0 ? code : UnicodeProperties.mirror(code);
+			run.codes.push(mirror == code || font.glyph(mirror) != 0 ? mirror : code);
 			previousScript = script;
 		}
-		var start = 0;
-		while (start < runs.length) {
-			if (runs[start].level == 0) {
-				start++;
-				continue;
-			}
-			var end = start + 1;
-			while (end < runs.length && runs[end].level > 0) end++;
-			var left = start, right = end - 1;
-			while (left < right) {
-				final first = runs[left];
-				runs[left++] = runs[right];
-				runs[right--] = first;
-			}
-			start = end;
-		}
+		BidiParagraph.reorder(runs, [for (part in runs) part.level]);
 
 		final result:Array<ShapedGlyph> = [];
-		for (part in runs) {
-			final rtl = part.level == 1;
+		for (index in 0...runs.length) {
+			final part = runs[index];
+			final rtl = (part.level & 1) != 0;
 			final glyphs = switch part.script {
-				case "arab", "syrc": joiningGlyphs(part.codes, font, useLigatures, part.script);
-				default: defaultGlyphs(part, font, useLigatures, rtl);
+				case "arab", "syrc", "nko ", "mand", "mong", "mani", "phlp", "adlm", "rohg", "sogd", "ougr": joiningGlyphs(part.codes, font, useLigatures, part.script, rtl, index, language);
+				default: defaultGlyphs(part, font, useLigatures, rtl, index, language);
 			};
 			if (rtl) glyphs.reverse();
 			for (glyph in glyphs) result.push(glyph);
@@ -157,17 +142,20 @@ class TextShaper {
 	/**
 		Positions runs sharing a script and direction with the font’s OpenType positioning engine. Uses default advances and zero offsets when no engine is available.
 	**/
-	public static function positionGlyphs(glyphs:Array<ShapedGlyph>, font:FontData):Array<OpenTypePositioning.GlyphPlacement> {
+	public static function positionGlyphs(glyphs:Array<ShapedGlyph>, font:FontData, ?language:String):Array<OpenTypePositioning.GlyphPlacement> {
 		final result = [];
 		var start = 0;
 		while (start < glyphs.length) {
 			final first = glyphs[start];
 			var end = start + 1;
-			while (end < glyphs.length && glyphs[end].script == first.script && glyphs[end].rtl == first.rtl) end++;
+			while (end < glyphs.length && glyphs[end].run == first.run) end++;
 			final run = glyphs.slice(start, end);
-			final engine = font.positioningFor(first.script);
-			final placements = engine == null ? [for (glyph in run) {id: glyph.id, advance: font.advance(glyph.id), x: 0, y: 0}]
-				: engine.position(run, font);
+			final engine = font.positioningFor(first.script, language);
+			final placements = engine == null ? [for (index in 0...run.length) {
+				final glyph = run[index];
+				final kern = index + 1 < run.length ? font.pairAdjustment(glyph.id, run[index + 1].id) : 0;
+				{id: glyph.id, advance: font.advance(glyph.id) + kern, x: 0, y: 0};
+			}] : engine.position(run, font);
 			for (glyph in placements) result.push(glyph);
 			start = end;
 		}
@@ -178,54 +166,54 @@ class TextShaper {
 		Classifies a code point by supported script ranges. An empty result can inherit script from nearby text.
 	**/
 	static function scriptFor(code:Int):String {
-		if (isArabic(code)) return "arab";
-		if ((code >= 0x0700 && code <= 0x074f) || (code >= 0x0860 && code <= 0x086f)) return "syrc";
-		if ((code >= 0x0590 && code <= 0x05ff) || (code >= 0xfb1d && code <= 0xfb4f)) return "hebr";
-		if ((code >= 0x0900 && code <= 0x097f) || (code >= 0xa8e0 && code <= 0xa8ff)) return "dev2";
-		if ((code >= 0x1100 && code <= 0x11ff) || (code >= 0xac00 && code <= 0xd7ff)) return "hang";
-		if (code >= 0x3040 && code <= 0x30ff) return "kana";
-		if ((code >= 0x3400 && code <= 0x9fff) || (code >= 0x20000 && code <= 0x323af)) return "hani";
-		if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) || (code >= 0xc0 && code < 0x0590)) return "latn";
-		return "";
+		final tag = UnicodeProperties.script(code);
+		return switch tag {
+			case "deva": "dev2";
+			case "beng": "bng2";
+			case "gujr": "gjr2";
+			case "guru": "gur2";
+			case "knda": "knd2";
+			case "mlym": "mlm2";
+			case "orya": "ory2";
+			case "taml": "tml2";
+			case "telu": "tel2";
+			case "mymr": "mym2";
+			default: tag;
+		};
 	}
 
 	/**
 		Maps a run to glyphs and applies script composition and substitutions where available.
 	**/
-	static function defaultGlyphs(run:TextRun, font:FontData, useLigatures:Bool, rtl:Bool):Array<ShapedGlyph> {
-		final codes = run.script == "hang" ? ScriptComposition.hangul(run.codes, font) : run.codes;
+	static function defaultGlyphs(run:TextRun, font:FontData, useLigatures:Bool, rtl:Bool, runIndex:Int, language:Null<String>):Array<ShapedGlyph> {
+		final indic = IndicShaping.supports(run.script);
+		final universal = UniversalShaping.supports(run.script);
+		final source = universal || indic ? UseSyllables.separateInvalidVowels(run.codes) : run.codes;
+		final codes = switch run.script {
+			case "hang": ScriptComposition.hangul(run.codes, font);
+			case "thai", "lao ": ScriptComposition.southeastAsianAm(run.codes, font, run.script == "lao ");
+			default: universal ? FontNormalization.normalize(source, font) : indic ? IndicShaping.normalize(source, font) : source;
+		};
 		if (run.script == "hebr") ArabicJoining.reorderHebrewMarks(codes);
-		final glyphs = [for (code in codes) mapGlyph(code, font)];
-		final engine = font.substitutionsFor(run.script);
-		if (engine != null) {
+		var glyphs = [for (index in 0...codes.length) new SubstitutionGlyph(mapGlyph(codes[index], font), index)];
+		final engine = font.substitutionsFor(run.script, language);
+		if (engine != null && universal) {
+			glyphs = UniversalShaping.shape(codes, font, engine, useLigatures);
+		} else if (engine != null) {
+			engine.apply("rvrn", glyphs);
+			engine.apply("locl", glyphs);
 			engine.apply("ccmp", glyphs);
-			if (run.script == "dev2") Devanagari.shape(codes, glyphs, engine);
+			if (indic) glyphs = IndicShaping.shape(codes, glyphs, engine, run.script);
 			engine.apply("rlig", glyphs);
+			engine.applyContext(glyphs);
 			if (useLigatures) engine.apply("liga", glyphs);
+			if (useLigatures || indic) engine.apply("clig", glyphs);
+		} else if (run.script == "latn" && useLigatures) {
+			return [for (id in substitute([for (glyph in glyphs) glyph.id], font.ligatures))
+				if (id >= 0) {id: id, script: run.script, rtl: rtl, component: -1, run: runIndex}];
 		}
-		final mapped = run.script == "latn" && useLigatures && engine == null ? substitute(glyphs, font.ligatures) : glyphs;
-		return [for (id in mapped) if (id >= 0) {id: id, script: run.script, rtl: rtl, component: -1}];
-	}
-
-	/**
-		Checks the Arabic code point ranges recognized by the direction logic.
-	**/
-	static inline function isArabic(code:Int):Bool {
-		return (code >= 0x0600 && code <= 0x06ff) || (code >= 0x0750 && code <= 0x077f)
-			|| (code >= 0x0870 && code <= 0x08ff) || (code >= 0xfb50 && code <= 0xfdff)
-			|| (code >= 0xfe70 && code <= 0xfefc);
-	}
-
-	/**
-		Classifies a code point for directional resolution, including digits and neutral characters.
-	**/
-	static function direction(code:Int):Int {
-		if ((code >= 0x30 && code <= 0x39) || (code >= 0x0660 && code <= 0x0669) || (code >= 0x06f0 && code <= 0x06f9))
-			return 2;
-		final script = scriptFor(code);
-		if (script == "arab" || script == "hebr" || script == "syrc") return 1;
-		if (script != "") return 0;
-		return -1;
+		return [for (glyph in glyphs) if (glyph.id >= 0)
+			{id: glyph.id, script: run.script, rtl: rtl, component: glyph.component, run: runIndex}];
 	}
 
 	/**
@@ -238,56 +226,53 @@ class TextShaper {
 	/**
 		Shapes joining scripts by finding adjacent nontransparent characters and choosing isolated, initial, medial or final forms before matching ligatures.
 	**/
-	static function joiningGlyphs(codes:Array<Int>, font:FontData, useLigatures:Bool, script:String):Array<ShapedGlyph> {
+	static function joiningGlyphs(codes:Array<Int>, font:FontData, useLigatures:Bool, script:String, rtl:Bool, runIndex:Int, language:Null<String>):Array<ShapedGlyph> {
 		if (script == "arab") ArabicJoining.reorderMarks(codes);
-		final substitutions = font.substitutionsFor(script);
+		final substitutions = font.substitutionsFor(script, language);
 		// Join controls affect joining and block GSUB matches, but draw no glyph.
-		final glyphs = [for (code in codes) mapGlyph(code, font) < 0 ? -2 : font.glyph(code)];
-		final joining = [for (code in codes) ArabicJoining.type(code)];
-		final previousJoins = [];
-		final nextJoins = [];
-		final forms = [];
-		for (i in 0...codes.length) {
-			final type = joining[i];
-			final previous = ArabicJoining.joinsPrevious(type) && ArabicJoining.joinsNext(joiningNeighbor(joining, i, -1));
-			final next = ArabicJoining.joinsNext(type) && ArabicJoining.joinsPrevious(joiningNeighbor(joining, i, 1));
-			previousJoins.push(previous);
-			nextJoins.push(next);
-			forms.push(previous ? (next ? "medi" : "fina") : (next ? "init" : "isol"));
-		}
+		final glyphs = [for (index in 0...codes.length)
+			new SubstitutionGlyph(mapGlyph(codes[index], font) < 0 ? -2 : font.glyph(codes[index]), index)];
+		final forms = ArabicJoining.forms(codes, script);
 
-		final substituted = [for (_ in codes) false];
-		final components = [for (_ in codes) -1];
 		if (substitutions != null) {
+			substitutions.apply("rvrn", glyphs);
+			substitutions.apply("locl", glyphs);
 			substitutions.apply("ccmp", glyphs);
-			for (feature in ["isol", "fina", "medi", "init"])
-				substitutions.apply(feature, glyphs, forms, substituted);
-			substitutions.apply("rlig", glyphs, null, null, components);
+			for (feature in ["isol", "fina", "fin2", "fin3", "medi", "med2", "init"])
+				substitutions.apply(feature, glyphs, index -> forms[index]);
+			substitutions.apply("rlig", glyphs);
 		}
-		for (i in 0...codes.length) {
-			if (glyphs[i] < 0) continue;
-			final code = codes[i];
-			if (code == 0x0644 && i + 1 < codes.length && glyphs[i] == font.glyph(code)
-				&& glyphs[i + 1] == font.glyph(codes[i + 1])) {
-				final pair = lamAlef(font, codes[i + 1], previousJoins[i]);
+		for (index in 0...glyphs.length) {
+			final glyph = glyphs[index];
+			if (script != "arab" || glyph.id < 0 || glyph.substituted) continue;
+			final source = glyph.source;
+			final code = codes[source];
+			final following = index + 1 < glyphs.length ? glyphs[index + 1] : null;
+			if (code == 0x0644 && following != null && !following.substituted && following.source == source + 1) {
+				final pair = lamAlef(font, codes[following.source], forms[source] == "medi" || forms[source] == "fina");
 				if (pair != 0) {
-					glyphs[i] = pair;
-					glyphs[i + 1] = -1;
+					glyph.id = pair;
+					following.id = -1;
 					continue;
 				}
 			}
 			final presentation = arabicForms.get(code);
-			if (presentation != null && !substituted[i] && glyphs[i] == font.glyph(code)) {
-				final form = presentation[(previousJoins[i] ? 1 : 0) + (nextJoins[i] ? 2 : 0)];
+			if (presentation != null) {
+				final form = presentation[switch forms[source] { case "fina": 1; case "init": 2; case "medi": 3; default: 0; } ];
 				final fallback = form == 0 ? 0 : font.glyph(form);
-				if (fallback != 0) glyphs[i] = fallback;
+				if (fallback != 0) glyph.id = fallback;
 			}
 		}
 		if (substitutions != null) {
 			substitutions.applyContext(glyphs);
-			if (useLigatures) substitutions.apply("liga", glyphs, null, null, components);
+			if (useLigatures) {
+				substitutions.apply("liga", glyphs);
+				substitutions.apply("clig", glyphs);
+			}
+			substitutions.apply("mset", glyphs);
 		}
-		return [for (i in 0...glyphs.length) if (glyphs[i] >= 0) {id: glyphs[i], script: script, rtl: true, component: components[i]}];
+		return [for (glyph in glyphs) if (glyph.id >= 0)
+			{id: glyph.id, script: script, rtl: rtl, component: glyph.component, run: runIndex}];
 	}
 
 	/**
@@ -302,18 +287,6 @@ class TextShaper {
 			default: return 0;
 		};
 		return font.glyph(pair + (joinsPrevious ? 1 : 0));
-	}
-
-	/**
-		Walks in the requested direction past transparent marks to find the next joining participant.
-	**/
-	static function joiningNeighbor(types:Array<Int>, index:Int, step:Int):Int {
-		var i = index + step;
-		while (i >= 0 && i < types.length) {
-			if (!ArabicJoining.isTransparent(types[i])) return types[i];
-			i += step;
-		}
-		return 0;
 	}
 
 	/**

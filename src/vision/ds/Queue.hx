@@ -1,15 +1,12 @@
 package vision.ds;
 
 /**
-	Represents a queue, as a doubly linked list.
-**/
-#if (flash || cpp) @:generic #end
-/**
 	A first-in, first-out queue stored as a doubly linked list. The first field
 	holds the newest cell, and following next links leads toward the oldest cell.
 	Enqueue pushes at the newest end. Dequeue traverses to the oldest end and
 	removes it. Iteration visits newest to oldest.
 **/
+#if (flash || cpp) @:generic #end
 class Queue<T> {
 	public var length(default, null):Int = 0;
 	public var first:QueueCell<T>;

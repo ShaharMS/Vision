@@ -1,6 +1,7 @@
 package vision.formats._internal.fonts.otf;
 
 import vision.formats._internal.fonts.FontTable;
+import vision.formats._internal.fonts.VariationStore;
 
 import haxe.ds.IntMap;
 import vision.formats._internal.fonts.FontData.FontPoint;
@@ -18,7 +19,7 @@ private typedef CffIndex = {
 	Reads CFF and CFF2 outlines from Type 2 charstrings. Each charstring is
 	a compact drawing program that uses a stack of operands and may call shared
 	subroutines. The decoder turns relative moves, lines and cubic curves into
-	contour points. CFF2 blends are evaluated at the default variation settings.
+	contour points. CFF2 blends evaluate outline deltas at the selected design coordinates.
 **/
 @:noCompletion
 class CffOutline {
@@ -28,13 +29,13 @@ class CffOutline {
 	final local:Array<Array<FontTable>>;
 	final selection:Array<Int>;
 	final cff2:Bool;
-	final regions:Array<Array<Bool>>;
+	final regions:Array<Array<Float>>;
 	final variationIndices:Array<Int>;
 
 	/**
 		Parses CFF headers and indexes, locates glyph charstrings and local subroutines, and validates the glyph-to-font-dictionary mapping.
 	**/
-	public function new(data:FontTable, family:String, glyphCount:Int) {
+	public function new(data:FontTable, family:String, glyphCount:Int, ?coordinates:Array<Float>) {
 		this.family = family;
 		final version = data.u8(0);
 		cff2 = version == 2;
@@ -55,7 +56,7 @@ class CffOutline {
 			dictionaryEntries = dictionary(top.entries[0]);
 		}
 		final variation = cff2 ? dictionaryEntries.get(24) : null;
-		regions = variation == null ? [] : readRegions(data, Std.int(variation[0]));
+		regions = variation == null ? [] : readRegions(data, Std.int(variation[0]), coordinates);
 		variationIndices = [];
 		final location = dictionaryEntries.get(17);
 		if (location == null) throw invalid("Missing CFF charstrings.");
@@ -128,7 +129,7 @@ class CffOutline {
 	}
 
 	/**
-		Decodes a CFF INDEX secondControlY validating its variable-width offsets and slicing the stored entries.
+		Decodes a CFF INDEX by validating its variable-width offsets and slicing the stored entries.
 	**/
 	function index(data:FontTable, start:Int):CffIndex {
 		final countSize = cff2 ? 4 : 2;
@@ -155,7 +156,7 @@ class CffOutline {
 	}
 
 	/**
-		Reads compact numeric operands followed secondControlY operator codes and builds an operator-to-operands map.
+		Reads compact numeric operands followed by operator codes and builds an operator-to-operands map.
 	**/
 	function dictionary(data:FontTable, privateDict:Bool = false):IntMap<Array<Float>> {
 		final dictionaryEntries = new IntMap<Array<Float>>();
@@ -200,46 +201,18 @@ class CffOutline {
 		return dictionaryEntries;
 	}
 
-	/**
-		Reads CFF2 variation region data and records which deltas are fully active at the default settings.
-	**/
-	function readRegions(data:FontTable, offset:Int):Array<Array<Bool>> {
+	/** Reads the length-prefixed CFF2 variation store and evaluates the group’s region weights. **/
+	function readRegions(data:FontTable, offset:Int, coordinates:Null<Array<Float>>):Array<Array<Float>> {
 		final size = data.u16(offset);
 		final store = data.slice(offset + 2, size == 65535 ? data.length - offset - 2 : size);
-		if (store.u16(0) != 1) throw invalid("Invalid CFF2 variation store format.");
-		final list = store.u32(2);
-		final axes = store.u16(list);
-		final count = store.u16(list + 2);
-		if (axes == 0 || count > Std.int((store.length - list - 4) / (axes * 6))) throw invalid("Invalid CFF2 variation regions.");
-		final active = [for (region in 0...count) {
-			var neutral = true;
-			for (axis in 0...axes) {
-				final axisRecord = list + 4 + (region * axes + axis) * 6;
-				final start = store.i16(axisRecord);
-				final peak = store.i16(axisRecord + 2);
-				final end = store.i16(axisRecord + 4);
-				if (start > peak || peak > end || (start < 0 && end > 0 && peak != 0))
-					throw invalid("Invalid CFF2 variation axis range.");
-				if (peak != 0) neutral = false;
-			}
-			neutral;
-		}];
-		return [for (i in 0...store.u16(6)) {
-			final entry = store.u32(8 + i * 4);
-			if (store.u16(entry) != 0 || store.u16(entry + 2) != 0) throw invalid("Invalid CFF2 variation data.");
-			[for (j in 0...store.u16(entry + 4)) {
-				final region = store.u16(entry + 6 + j * 2);
-				if (region >= active.length) throw invalid("Invalid CFF2 variation region index.");
-				active[region];
-			}];
-		}];
+		return new VariationStore(store, 0, coordinates, family).blendWeights();
 	}
 
 	/**
 		Combines base operands with the active region deltas, then collapses the encoded operands to the resulting values.
 	**/
 	@:allow(vision.formats._internal.fonts.otf.CharString)
-	static function applyBlend(stack:Array<Float>, regions:Array<Array<Bool>>, index:Int, family:String):Void {
+	static function applyBlend(stack:Array<Float>, regions:Array<Array<Float>>, index:Int, family:String):Void {
 		if (index < 0 || index >= regions.length || stack.length == 0) throw new FontLoadingError(family, "Invalid CFF2 blend.");
 		final operand = stack.pop();
 		final count = Std.int(operand);
@@ -249,7 +222,7 @@ class CffOutline {
 		final start = stack.length - count * (1 + active.length);
 		for (i in 0...count)
 			for (j in 0...active.length)
-				if (active[j]) stack[start + i] += stack[start + count + i * active.length + j];
+				stack[start + i] += active[j] * stack[start + count + i * active.length + j];
 		stack.resize(start + count);
 	}
 
@@ -270,7 +243,7 @@ private class CharString {
 	final global:Array<FontTable>;
 	final local:Array<FontTable>;
 	final cff2:Bool;
-	final regions:Array<Array<Bool>>;
+	final regions:Array<Array<Float>>;
 	var variation:Int;
 	var stack:Array<Float> = [];
 	var contour:Array<FontPoint> = null;
@@ -282,7 +255,7 @@ private class CharString {
 	var ended = false;
 
 	/** Initializes the drawing program with its global and local subroutines and variation state. **/
-	public function new(family:String, global:Array<FontTable>, local:Array<FontTable>, cff2:Bool, regions:Array<Array<Bool>>, variation:Int) {
+	public function new(family:String, global:Array<FontTable>, local:Array<FontTable>, cff2:Bool, regions:Array<Array<Float>>, variation:Int) {
 		this.family = family;
 		this.global = global;
 		this.local = local;

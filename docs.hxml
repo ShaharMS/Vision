@@ -1,0 +1,35 @@
+# Install Dox 1.6.0 with haxelib, then run haxe docs.hxml.
+--class-path src
+extraParams.hxml
+--define doc-gen
+--define vision_disable_point_alloc_optimization
+--macro include('vision', true, ['vision.helpers', 'vision.native', 'vision.formats._internal'])
+--each
+
+--no-output
+--interp
+--xml bin/doc-xml/eval.xml
+--next
+
+# Type-check native backends without invoking a C++ toolchain.
+--cpp bin/doc-cpp
+--no-output
+-D windows
+--xml bin/doc-xml/windows.xml
+--next
+
+--cpp bin/doc-cpp
+--no-output
+-D mac
+--xml bin/doc-xml/mac.xml
+--next
+
+--cpp bin/doc-cpp
+--no-output
+-D vision_vulkan
+--xml bin/doc-xml/linux.xml
+--next
+
+--js bin/docs.js
+--xml bin/doc-xml/js.xml
+--cmd haxelib run dox -i bin/doc-xml -o bin/docs -in "^vision([.]|$)" -ex "^vision[.](helpers|formats[.]_internal)([.]|$)" -ex "^vision[.]native[.]" -in "^vision[.]native[.](apple|browser|linux|portable|windows)([.].*AccelerationBackend)?$" -ex "^vision[.](algorithms[.](PixelFilters|PixelFilter)|ds[.]specifics[.]ImageCommand)$" --title "Vision API" -D version 3.0.0 -theme default -t docs/templates -res docs/resources

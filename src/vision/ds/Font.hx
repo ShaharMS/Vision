@@ -5,6 +5,7 @@ import haxe.io.Bytes;
 import haxe.iterators.StringIteratorUnicode;
 import vision.algorithms.TextDrawing;
 import vision.ds.specifics.TextOptions;
+import vision.ds.specifics.FontAxis;
 import vision.exceptions.FontLoadingError;
 import vision.formats._internal.Otf;
 import vision.formats._internal.Ttf;
@@ -19,7 +20,8 @@ import vision.formats._internal.fonts.FontData.FontNameId;
 
 	A font provides its character repertoire, individual glyphs, and text
 	rendering on any Vision target. A single font represents one face. Load
-	the regular, bold, and italic files individually to use those styles.
+	the regular, bold, and italic files individually for static fonts. Use
+	`withAxes()` to select a design from a variable font.
 
 	```haxe
 	final font = Font.fromBytes(fontBytes);
@@ -75,8 +77,7 @@ class Font {
 	/**
 		Loads one font face from TTF, OTF, WOFF, or WOFF2 bytes.
 
-		The format is detected from the bytes. TrueType, CFF, and default-instance CFF2
-		outlines are supported. The font retains its own copy of the data.
+		The format is detected from the bytes. TrueType, CFF, and CFF2 outlines are supported. The font retains its own copy of the data.
 
 		@param bytes The complete font file
 		@param name A name for error messages and a fallback when the file has no family name
@@ -100,6 +101,27 @@ class Font {
 		} catch (error:Dynamic) {
 			throw new FontLoadingError(name, Std.string(error));
 		}
+	}
+
+	/** Returns the design axes in font order. A static font returns an empty array. **/
+	public function getAxes():Array<FontAxis> return data.variations.axes.copy();
+
+	/** Returns an independent map of the active design coordinates, including defaults. **/
+	public function getAxisValues():Map<String, Float> return data.variations.design.copy();
+
+	/**
+		Creates an independent instance with the supplied axis coordinates.
+
+		For example, `regular.withAxes(["wght" => 650.0])` selects weight 650.
+		Omitted axes keep their current values. Values outside the font’s design
+		range are clamped. Existing glyphs remain attached to their original instance.
+
+		@throws FontLoadingError If an axis is unknown or a value is not finite
+	**/
+	public function withAxes(values:Map<String, Float>):Font {
+		final selected = getAxisValues();
+		for (axis => value in values) selected.set(axis, value);
+		return new Font(data.withAxes(selected), family);
 	}
 
 	/**

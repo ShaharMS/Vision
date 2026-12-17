@@ -3,8 +3,8 @@ package vision.formats._internal.fonts;
 import haxe.ds.IntMap;
 import vision.exceptions.FontLoadingError;
 import vision.formats._internal.fonts.otf.CffOutline;
-import vision.formats._internal.fonts.otf.GposKerning;
 import vision.formats._internal.fonts.ttf.TrueTypeOutline;
+import vision.formats._internal.fonts.ttf.GlyphVariations;
 
 /**
 	A contour point in font design units. An off-curve point controls a quadratic segment.
@@ -44,6 +44,9 @@ class FontData {
 	public final descent:Int;
 	public final lineGap:Int;
 	final tables:Map<String, FontTable>;
+	public final variations:FontVariations;
+	final horizontalVariation:Null<VariationStore>;
+	final horizontalMapOffset:Int;
 	final cmap:FontTable;
 	public final glyphCount:Int;
 	final advances:Array<Int>;
@@ -53,24 +56,35 @@ class FontData {
 	public final ligatures = new IntMap<Array<FontLigature>>();
 	final substitutionsByScript = new Map<String, OpenTypeSubstitutions>();
 	final positioningByScript = new Map<String, OpenTypePositioning>();
-	final positioning:Null<GposKerning>;
 	final kerning = new IntMap<Int>();
 
 	/**
 		Validates required metrics, chooses the outline reader, and prepares Unicode mapping and optional layout data.
 	**/
-	public function new(tables:Map<String, FontTable>, family:String) {
+	public function new(tables:Map<String, FontTable>, family:String, ?selected:Map<String, Float>) {
 		this.family = family;
 		this.tables = tables;
+		variations = new FontVariations(tables.get("fvar"), tables.get("avar"), selected, family);
+		final coordinates = variations.axes.length == 0 ? null : variations.normalized;
+		final hvar = variations.isDefault ? null : tables.get("HVAR");
+		if (hvar != null && (hvar.u16(0) != 1 || hvar.u16(2) != 0 || hvar.u32(4) == 0))
+			throw invalid("Invalid HVAR header.");
+		horizontalVariation = hvar == null ? null : new VariationStore(hvar, hvar.u32(4), coordinates, family);
+		horizontalMapOffset = hvar == null ? 0 : hvar.u32(8);
 		final head = table("head");
 		final hhea = table("hhea");
 		final maxp = table("maxp");
 		final hmtx = table("hmtx");
 		final indexFormat = head.i16(50);
 		unitsPerEm = head.u16(18);
-		ascent = hhea.i16(4);
-		descent = hhea.i16(6);
-		lineGap = hhea.i16(8);
+		final os2 = tables.get("OS/2");
+		final typographic = os2 != null && os2.length >= 74 && (os2.u16(62) & 0x80) != 0;
+		final metricTable = typographic ? os2 : hhea;
+		final baseMetrics = typographic ? 68 : 4;
+		final deltas = typographic && !variations.isDefault ? readMetricVariations(tables.get("MVAR"), coordinates) : [0, 0, 0];
+		ascent = metricTable.i16(baseMetrics) + deltas[0];
+		descent = metricTable.i16(baseMetrics + 2) + deltas[1];
+		lineGap = metricTable.i16(baseMetrics + 4) + deltas[2];
 		glyphCount = maxp.u16(4);
 		final metricCount = hhea.u16(34);
 		if (unitsPerEm < 16 || unitsPerEm > 16384 || glyphCount == 0 || metricCount == 0 || metricCount > glyphCount
@@ -78,27 +92,60 @@ class FontData {
 			throw invalid("Invalid font metrics.");
 		advances = [for (i in 0...metricCount) hmtx.u16(i * 4)];
 		if (tables.exists("CFF ") || tables.exists("CFF2")) {
-			cff = new CffOutline(table(tables.exists("CFF2") ? "CFF2" : "CFF "), family, glyphCount);
+			cff = new CffOutline(table(tables.exists("CFF2") ? "CFF2" : "CFF "), family, glyphCount, coordinates);
 			trueType = null;
 		} else {
 			cff = null;
-			trueType = new TrueTypeOutline(family, table("glyf"), table("loca"), glyphCount, indexFormat);
+			final gvar = variations.isDefault ? null : tables.get("gvar");
+			final glyphVariations = gvar == null ? null : new GlyphVariations(gvar, coordinates, glyphCount);
+			trueType = new TrueTypeOutline(family, table("glyf"), table("loca"), glyphCount, indexFormat, glyphVariations);
 		}
 		cmap = readCharacterMap(table("cmap"));
 		if (tables.exists("GSUB")) readLigatures(table("GSUB"));
-		positioning = tables.exists("GPOS") ? new GposKerning(table("GPOS")) : null;
 		if (tables.exists("kern")) readKerning(table("kern"));
 	}
+
+	/** Reads MVAR deltas for the typographic ascent, descent, and line gap. **/
+	function readMetricVariations(table:Null<FontTable>, coordinates:Null<Array<Float>>):Array<Int> {
+		final result = [0, 0, 0];
+		if (table == null) return result;
+		final stride = table.u16(6);
+		final count = table.u16(8);
+		final offset = table.u16(10);
+		if (table.u16(0) != 1 || table.u16(2) != 0 || stride < 8 || (count != 0 && offset == 0))
+			throw invalid("Invalid MVAR header.");
+		if (count == 0) return result;
+		table.slice(12, count * stride);
+		final store = new VariationStore(table, offset, coordinates, family);
+		for (index in 0...count) {
+			final record = 12 + index * stride;
+			final metric = switch table.tag(record) {
+				case "hasc": 0;
+				case "hdsc": 1;
+				case "hlgp": 2;
+				default: -1;
+			};
+			if (metric >= 0) {
+				final outer = table.u16(record + 4), inner = table.u16(record + 6);
+				if (outer != 0xffff || inner != 0xffff) result[metric] = Math.round(store.delta(outer, inner));
+			}
+		}
+		return result;
+	}
+
+	/** Reuses the font tables while creating independent caches and variation state. **/
+	public function withAxes(selected:Map<String, Float>):FontData return new FontData(tables, family, selected);
 
 	/**
 		Creates and caches the substitution engine for a script. Returns null when the font has no GSUB table.
 	**/
-	public function substitutionsFor(script:String):Null<OpenTypeSubstitutions> {
+	public function substitutionsFor(script:String, ?language:String):Null<OpenTypeSubstitutions> {
 		if (!tables.exists("GSUB")) return null;
-		var engine = substitutionsByScript.get(script);
+		final key = language == null ? script : script + language;
+		var engine = substitutionsByScript.get(key);
 		if (engine == null) {
-			engine = new OpenTypeSubstitutions(table("GSUB"), tables.get("GDEF"), script, this);
-			substitutionsByScript.set(script, engine);
+			engine = new OpenTypeSubstitutions(table("GSUB"), tables.get("GDEF"), script, this, language);
+			substitutionsByScript.set(key, engine);
 		}
 		return engine;
 	}
@@ -106,12 +153,13 @@ class FontData {
 	/**
 		Creates and caches the positioning engine for a script. Returns null when the font has no GPOS table.
 	**/
-	public function positioningFor(script:String):Null<OpenTypePositioning> {
+	public function positioningFor(script:String, ?language:String):Null<OpenTypePositioning> {
 		if (!tables.exists("GPOS")) return null;
-		var engine = positioningByScript.get(script);
+		final key = language == null ? script : script + language;
+		var engine = positioningByScript.get(key);
 		if (engine == null) {
-			engine = new OpenTypePositioning(table("GPOS"), tables.get("GDEF"), script);
-			positioningByScript.set(script, engine);
+			engine = new OpenTypePositioning(table("GPOS"), tables.get("GDEF"), script, variations.normalized, language);
+			positioningByScript.set(key, engine);
 		}
 		return engine;
 	}
@@ -268,7 +316,10 @@ class FontData {
 		Returns the glyph’s horizontal advance in font design units. Glyphs beyond the explicit advance list use the final recorded advance.
 	**/
 	public function advance(id:Int):Int {
-		return advances[id < advances.length ? id : advances.length - 1];
+		final base = advances[id < advances.length ? id : advances.length - 1];
+		if (horizontalVariation == null) return trueType == null ? base : base + Math.round(trueType.advanceDelta(id));
+		final index = VariationStore.mappedIndex(tables.get("HVAR"), horizontalMapOffset, id);
+		return index == null ? base : base + Math.round(horizontalVariation.delta(index.outer, index.inner));
 	}
 
 	/**
@@ -300,11 +351,9 @@ class FontData {
 	}
 
 	/**
-		Returns horizontal pair kerning in font units. Uses supported GPOS data before falling back to the legacy kern table.
+		Returns a legacy kern pair adjustment when the active script has no GPOS kern feature.
 	**/
 	public function pairAdjustment(left:Int, right:Int):Int {
-		final adjustment = positioning == null ? null : positioning.adjustment(left, right);
-		if (adjustment != null) return adjustment;
 		final value = kerning.get((left << 16) | right);
 		return value == null ? 0 : value;
 	}

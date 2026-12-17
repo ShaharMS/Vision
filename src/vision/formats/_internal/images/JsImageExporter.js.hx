@@ -27,7 +27,7 @@ class JsImageExporter {
         else if (format == VISION)
             'data:application/octet-stream;base64,' + Base64.encode(saveToBytesSync(image, streamType))
         else
-            image.toJsCanvas().toDataURL(streamType, 1.0).replace(streamType, "application/octet-stream");
+            FrameworkImageIO.toDomCanvas(image).toDataURL(streamType, 1.0).replace(streamType, "application/octet-stream");
   		var link = Browser.document.createAnchorElement();
   		link.download = Path.withoutDirectory(path);
   		link.href = href;
@@ -38,7 +38,7 @@ class JsImageExporter {
         Encodes the canvas using the requested MIME type and decodes the resulting data URL’s Base64 payload. The actual format depends on canvas encoder support.
     **/
     public static function saveToBytesSync(image:Image, streamType:String):ByteArray {
-        var canvas = image.toJsCanvas();
+        var canvas = FrameworkImageIO.toDomCanvas(image);
         var dataURL = canvas.toDataURL(streamType, 1.0);
         var base64Data = dataURL.substring(dataURL.indexOf(",") + 1);
         return Base64.decode(base64Data);

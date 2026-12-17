@@ -203,6 +203,49 @@ class ArabicJoining {
 
 	public static function type(code:Int):Int return findRange(code, ranges);
 
+	/**
+		Chooses joining features in logical order. Syriac Alaph has special
+		medial and final forms. Its previous joining state decides whether it
+		needs the ordinary final form, fin2, or fin3 after Dalath or Rish.
+	**/
+	public static function forms(codes:Array<Int>, script:String):Array<String> {
+		final forms:Array<String> = [for (_ in codes) ""];
+		var previous = -1;
+		var previousType = 0;
+		final syriac = script == "syrc";
+		for (index in 0...codes.length) {
+			final code = codes[index];
+			final currentType = type(code);
+			if (isTransparent(currentType)) continue;
+			if (currentType != 0) {
+				final alaph = syriac && code == 0x0710;
+				final previousAlaph = previous >= 0 && syriac && codes[previous] == 0x0710;
+				final previousForm = previous < 0 ? "" : forms[previous];
+				final connects = previous >= 0 && joinsNext(previousType) && joinsPrevious(currentType);
+				if (connects) {
+					forms[previous] = previousForm == "fina" ? "medi" : "init";
+					forms[index] = "fina";
+				} else if (alaph && previous >= 0 && previousType != 0 && joinsPrevious(previousType)) {
+					final dalathOrRish = switch codes[previous] {
+						case 0x0715, 0x0716, 0x072a, 0x072f: true;
+						default: false;
+					};
+					forms[index] = dalathOrRish ? "fin3" : "fin2";
+				} else forms[index] = "isol";
+				if (previousAlaph) {
+					if (previousForm == "fina") forms[previous] = "med2";
+					else if (previousForm == "fin2" || previousForm == "fin3") forms[previous] = "isol";
+				}
+			}
+			previous = index;
+			previousType = currentType;
+		}
+		if (script == "mong")
+			for (index in 1...codes.length)
+				if ((codes[index] >= 0x180b && codes[index] <= 0x180d) || codes[index] == 0x180f) forms[index] = forms[index - 1];
+		return forms;
+	}
+
 	/** Stable ordering of Arabic marks before GSUB, with shadda nearest its base. **/
 	public static function reorderMarks(codes:Array<Int>):Void reorder(codes, markRank);
 

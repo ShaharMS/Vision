@@ -10,6 +10,8 @@ import vision.ds.Image;
 import vision.ds.Font;
 import vision.formats._internal.fonts.TextShaper;
 import vision.formats._internal.fonts.FontTable;
+import vision.formats._internal.fonts.FontData;
+import vision.formats._internal.fonts.unicode.BidiParagraph;
 import vision.formats._internal.fonts.otf.GposKerning;
 import vision.exceptions.FontLoadingError;
 
@@ -19,6 +21,8 @@ import vision.exceptions.FontLoadingError;
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 @:access(vision.ds.Font)
+@:access(vision.formats._internal.fonts.FontData)
+@:build(tests.support.FontFixtures.embed())
 class PortableTextTest extends utest.Test {
 	// A minimal TrueType fixture with one triangular glyph mapped to A.
 	static final fixture =
@@ -47,6 +51,124 @@ class PortableTextTest extends utest.Test {
 		Assert.equals(32, image.width);
 		Assert.equals(32, image.height);
 		Assert.equals(255, image.getPixel(16, 20).alpha);
+	}
+
+	// Synthetic variable fonts exercise a single axis and known outline and advance deltas.
+	static final variableCff2 =
+		"T1RUTwAMAIAAAwBAQ0ZGMgAAAAAAAADMAAAAaEhWQVIAAAAAAAABNAAAADZNVkFSAAAAAAAAAWwAAABIT1MvMgAAAAAAAAG0" +
+		"AAAATmF2YXIAAAAAAAACBAAAABpjbWFwAAAAAAAAAiAAAAAsZnZhcgAAAAAAAAJMAAAAJGhlYWQAAAAAAAACcAAAADZoaGVh" +
+		"AAAAAAAAAqgAAAAkaG10eAAAAAAAAALMAAAACGxvY2EAAAAAAAAC1AAAAAZtYXhwAAAAAAAAAtwAAAAGAgAFABMdAAAAHBEd" +
+		"AAAAQQwkHQAAAEgYAAAAAAAAAAIBAQEe7+8VHAMgixwBLBwAyI0QBRz+cBwDIBz+cBz84AUAAAABAQEBAB4AAQAAAAwAAQAA" +
+		"ABYAAQABAABAAEAAAAAAAAABAAAAAQAAAAAAFAAAAAAAAAAAAAAAAAABAAAADAABAAAAFgABAAEAAEAAQAAAAgABAAEAAAAA" +
+		"AKAAAAABAAAAAAAIAAMAJGhhc2MAAAAAaGRzYwAAAAFobGdwAAAAAgABAAAADAABAAAAFgABAAEAAEAAQAAAAwABAAEAAABQ" +
+		"/+wAKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAA" +
+		"A4T/OAAUAAAAAAAAAAEAAAAAAAEABMAAwAAAAAAAIAAQAEAAQAAAAAAAAAEAAwABAAAADAAEACAAAAAEAAQAAQAAAEH//wAA" +
+		"AEH////AAAEAAAAAAAEAAAAQAAIAAQAUAAAACHdnaHQAZAAAAZAAAAOEAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAA+gAAAAA" +
+		"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAID6AAA" +
+		"A+gAAAAAAAAADwAAAAEAAAACAAA=";
+	static final variableTrueType =
+		"AAEAAAAJAIAAAwAQY21hcAAAAAAAAACcAAAALGZ2YXIAAAAAAAAAyAAAACRnbHlmAAAAAAAAAOwAAAAeZ3ZhcgAAAAAAAAEM" +
+		"AAAALmhlYWQAAAAAAAABPAAAADZoaGVhAAAAAAAAAXQAAAAkaG10eAAAAAAAAAGYAAAACGxvY2EAAAAAAAABoAAAAAZtYXhw" +
+		"AAAAAAAAAagAAAAGAAAAAQADAAEAAAAMAAQAIAAAAAQABAABAAAAQf//AAAAQf///8AAAQAAAAAAAQAAABAAAgABABQAAAAI" +
+		"d2dodABkAAABkAAAA4QAAAAAAQAAAQBkAGQDhAOEAAIAAAEBAQBkAZABkABkAyD84AAAAAABAAAAAQAAAAAAAAACAAAAAAAa" +
+		"AAAAAAAKAAEACgAKoABAAAIBAQNBAGQAoIEAAAAAAAAAAAAAAAAAAAAAAAAAAAPoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+		"AAAAAAAAAAAAAAAAAAAAAAOEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA+gAAAPoAAAAAAAAAA8AAAABAAAAAgAA";
+
+	/** Verifies normalized interpolation, axis remapping, and metric deltas in CFF2. **/
+	@:visionTestId("vision.ds.Font.withAxes#cff2Interpolation")
+	function test_withAxes__cff2Interpolation() {
+		final regular = Font.fromBytes(Base64.decode(variableCff2));
+		final axis = regular.getAxes()[0];
+		Assert.equals("wght", axis.tag);
+		Assert.floatEquals(100.0, axis.minimum);
+		Assert.floatEquals(400.0, axis.defaultValue);
+		Assert.floatEquals(900.0, axis.maximum);
+		final medium = regular.withAxes(["wght" => 650.0]);
+		final heavy = medium.withAxes(["wght" => 1000.0]);
+		Assert.floatEquals(900.0, heavy.getAxisValues().get("wght"));
+		Assert.equals(1000, regular.getGlyph("A").advance);
+		Assert.equals(1040, medium.getGlyph("A").advance);
+		Assert.equals(1160, heavy.getGlyph("A").advance);
+		Assert.equals(900, regular.ascent);
+		Assert.equals(920, medium.ascent);
+		Assert.equals(-220, heavy.descent);
+		Assert.equals(60, heavy.lineGap);
+		Assert.equals(875, medium.getGlyph("A").getBounds(1000).width);
+		Assert.equals(1100, heavy.getGlyph("A").getBounds(1000).width);
+		Assert.equals(800, regular.getGlyph("A").getBounds(1000).width);
+		ExceptionAssertions.throwsType(() -> regular.withAxes(["xxxx" => 1.0]), FontLoadingError);
+		ExceptionAssertions.throwsType(() -> regular.withAxes(["wght" => Math.NaN]), FontLoadingError);
+	}
+
+	/** Verifies sparse contour deltas and a TrueType phantom-point advance. **/
+	@:visionTestId("vision.ds.Font.withAxes#trueTypePhantomAdvance")
+	function test_withAxes__trueTypePhantomAdvance() {
+		final regular = Font.fromBytes(Base64.decode(variableTrueType));
+		final heavy = regular.withAxes(["wght" => 900.0]);
+		final point = heavy.data.outline(1)[0][0];
+		Assert.floatEquals(regular.data.outline(1)[0][0].x + 100, point.x);
+		Assert.equals(1160, heavy.getGlyph("A").advance);
+		Assert.equals(1000, regular.getGlyph("A").advance);
+	}
+
+	/** Checks glyph IDs and positioning for two syllable shapers against HarfBuzz. **/
+	@:visionTestId("vision.formats._internal.fonts.TextShaper.shape#complexSyllables")
+	function test_shape__complexSyllables() {
+		for (sample in [
+			{name: "Bengali", text: "শক্তি", expected: [[4, 681, 0, 0], [28, 266, 0, 0], [7, 910, 0, 0], [23, 0, -365, 23], [26, 0, -200, 0]]},
+			{name: "Khmer", text: "ភាសាខ្មែរ", expected: [[19, 923, 0, 0], [22, 1216, 0, 0], [7, 288, 0, 0], [1, 635, 0, 0], [12, 0, 22, -26], [4, 288, 0, 0]]}
+		]) {
+			final font = Font.fromBytes(haxe.Resource.getBytes("vision-font-" + sample.name), sample.name);
+			final shaped = TextShaper.shapeGlyphs(sample.text, font.data, false, true);
+			final positioned = TextShaper.positionGlyphs(shaped, font.data);
+			Assert.same(sample.expected, [for (glyph in positioned) [glyph.id, glyph.advance, glyph.x, glyph.y]]);
+		}
+	}
+
+	/** Checks Universal Shaping vowel order, dotted circles, and canonical equivalents against HarfBuzz. **/
+	@:visionTestId("vision.formats._internal.fonts.TextShaper.shape#universalSyllables")
+	function test_shape__universalSyllables() {
+		final tibetanVowels = [[2, 641, 0, 0], [5, 0, -614, 0]];
+		final sinhalaVowels = [[11, 631, 0, 0], [3, 1007, 0, 0], [7, 338, 0, 0]];
+		for (sample in [
+			{name: "Tibetan", text: "བཱི", expected: tibetanVowels},
+			{name: "Tibetan", text: "བཱི", expected: tibetanVowels},
+			{name: "Javanese", text: "ꦏꦺ", expected: [[5, 677, 0, 0], [3, 1221, 0, 0]]},
+			{name: "Javanese", text: "ꦶ", expected: [[2, 594, 0, 0], [4, 0, 237, 10]]},
+			{name: "Sinhala", text: "ශ්‍රී", expected: [[5, 915, 0, 0], [15, 0, -865, 0], [9, 0, -748, 0]]},
+			{name: "Sinhala", text: "කො", expected: sinhalaVowels},
+			{name: "Sinhala", text: "කො", expected: sinhalaVowels},
+			{name: "Sinhala", text: "අා", expected: [[2, 720, 0, 0], [23, 622, 0, 0], [7, 338, 0, 0]]}
+		]) {
+			final font = Font.fromBytes(haxe.Resource.getBytes("vision-font-" + sample.name), sample.name);
+			final shaped = TextShaper.shapeGlyphs(sample.text, font.data, false, true);
+			final positioned = TextShaper.positionGlyphs(shaped, font.data);
+			Assert.same(sample.expected, [for (glyph in positioned) [glyph.id, glyph.advance, glyph.x, glyph.y]], sample.name + " " + sample.text);
+		}
+	}
+
+	/** Selects a font’s language-specific locl feature and keeps the default run independent. **/
+	@:visionTestId("vision.formats._internal.fonts.TextShaper.shape#languageSystem")
+	function test_shape__languageSystem() {
+		final regular = Font.fromBytes(Base64.decode(fixture));
+		final tables = regular.data.tables.copy();
+		final feature = Bytes.ofHex("00010000000a0024003200016c61746e00080000000154524b20000a0000ffff0001000000016c6f636c000800000001000000010004000100000001000800010006ffff000100010001");
+		tables.set("GSUB", new FontTable(feature, 0, feature.length));
+		final font = new FontData(tables, "Language fixture");
+		Assert.same([1], TextShaper.shape("A", font, false, true));
+		Assert.same([0], TextShaper.shape("A", font, false, true, "TRK "));
+		Assert.same([1], TextShaper.shape("A", font, false, true, "ENG "));
+	}
+
+	/** Uses a Unicode conformance case with matched brackets, Arabic text, and European digits. **/
+	@:visionTestId("vision.formats._internal.fonts.TextShaper.shape#bidiLevels")
+	function test_shape__bidiLevels() {
+		final codes = [0x0061, 0x0028, 0x0628, 0x0031, 0x0032, 0x0029, 0x0062];
+		final bidi = new BidiParagraph(codes, false);
+		Assert.same([0, 0, 1, 2, 2, 0, 0], bidi.levels);
+		final visual = [for (index in 0...codes.length) index];
+		BidiParagraph.reorder(visual, bidi.levels.copy());
+		Assert.same([0, 1, 3, 4, 2, 5, 6], visual);
 	}
 
 	// Synthetic TrueType faces with Arabic cmap entries and optional GSUB.

@@ -2,6 +2,7 @@ package vision.native.portable;
 
 using vision.tools.ImageTools;
 
+import vision.algorithms.PixelFilters;
 import vision.Vision;
 import vision.ds.Image;
 import vision.ds.ImageView;
@@ -49,6 +50,8 @@ class CpuBatchExecutor {
 			case ConvolveAxis(weights, vertical):
 				final rows = vertical ? [for (weight in weights) [weight]] : [weights];
 				result = Vision.convolve(result, Matrix2D.fromRows(rows));
+			case Filter(filter):
+				result.forEachPixelInView((x, y, pixel) -> result.setUnsafePixel(x, y, PixelFilters.apply(filter, x, y, pixel)));
 			case Transform(operation, value):
 				CpuImage.apply(result, operation, value);
 		}

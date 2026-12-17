@@ -7,13 +7,11 @@ import vision.formats._internal.images.FrameworkImageIO;
 **/
 @:noCompletion class FromFramework {
 
-    #if js
-    /** Browser canvas and HTML image element conversions. **/
+    /** Canvas and image conversions backed by pixel snapshots outside the browser. **/
     public var js = {
-        canvas: (canvas:js.html.CanvasElement) -> FrameworkImageIO.fromJsCanvas(canvas),
-        image: (image:js.html.ImageElement) -> FrameworkImageIO.fromJsImage(image)
+        canvas: (canvas:vision.ds.JsCanvas) -> FrameworkImageIO.fromJsCanvas(canvas),
+        image: (image:vision.ds.JsImage) -> FrameworkImageIO.fromJsImage(image)
     }
-    #end
     #if flixel
     /** Flixel sprite conversion. **/
     public var flixel = {

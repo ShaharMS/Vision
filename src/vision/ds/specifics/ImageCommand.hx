@@ -26,5 +26,6 @@ enum ImageCommand {
 	Resize(width:Int, height:Int, algorithm:ImageResizeAlgorithm);
 	Convolve(kernel:Matrix2D);
 	ConvolveAxis(weights:Array<Float>, vertical:Bool);
+	Filter(filter:vision.algorithms.PixelFilters.PixelFilter);
 	Transform(operation:ImageOperation, value:Int);
 }

@@ -37,6 +37,8 @@ class TextDrawing {
 		if (!Math.isFinite(options.size) || options.size <= 0 || !Math.isFinite(options.lineHeight)
 			|| options.lineHeight < 0 || options.weight < MIN_FONT_WEIGHT || options.weight > MAX_FONT_WEIGHT)
 			throw new TextDrawingError("Text size, line height, or weight is invalid.");
+		if (options.openTypeLanguage != null && !~/^[A-Za-z0-9 ]{4}$/.match(options.openTypeLanguage))
+			throw new TextDrawingError("An OpenType language-system tag must contain four ASCII characters.");
 	}
 
 	/**
@@ -109,6 +111,14 @@ class TextDrawing {
 		return bounds;
 	}
 
+	/** Splits physical lines at CR, LF, and Unicode paragraph and line separators. **/
+	public static function splitLines(text:String):Array<String> {
+		var normalized = StringTools.replace(text, "\r\n", "\n");
+		for (separator in [13, 0x85, 0x2028, 0x2029])
+			normalized = StringTools.replace(normalized, String.fromCharCode(separator), "\n");
+		return normalized.split("\n");
+	}
+
 	/**
 		Shapes and positions each line. Calls place for every glyph with its index and pixel position, and optionally reports each line extent.
 	**/
@@ -116,22 +126,17 @@ class TextDrawing {
 		?lineBounds:(Float, Float, Float)->Void):Void {
 		final scale = options.size / font.unitsPerEm;
 		final lineHeight = options.lineHeight == 0 ? options.size * DEFAULT_LINE_HEIGHT_SCALE : options.lineHeight;
-		final lines = ~/\r\n?|\n/g.split(text);
+		final lines = splitLines(text);
 		for (i in 0...lines.length) {
-			final shaped = TextShaper.shapeGlyphs(lines[i], font, options.rightToLeft, options.ligatures);
-			final glyphs = TextShaper.positionGlyphs(shaped, font);
+			final shaped = TextShaper.shapeGlyphs(lines[i], font, options.rightToLeft, options.ligatures, options.openTypeLanguage);
+			final glyphs = TextShaper.positionGlyphs(shaped, font, options.openTypeLanguage);
 			var pen = 0.0;
 			if (options.rightToLeft)
-				for (j in 0...glyphs.length) {
-					pen -= glyphs[j].advance * scale;
-					if (j > 0) pen -= font.pairAdjustment(glyphs[j - 1].id, glyphs[j].id) * scale;
-				}
+				for (glyph in glyphs) pen -= glyph.advance * scale;
 			final left = pen;
 			final top = i * lineHeight;
 			final baseline = top + font.ascent * scale;
-			for (j in 0...glyphs.length) {
-				final glyph = glyphs[j];
-				if (j > 0) pen += font.pairAdjustment(glyphs[j - 1].id, glyph.id) * scale;
+			for (glyph in glyphs) {
 				place(glyph.id, pen + glyph.x * scale, baseline - glyph.y * scale);
 				pen += glyph.advance * scale;
 			}

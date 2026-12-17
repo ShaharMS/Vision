@@ -1,9 +1,9 @@
 package vision.ds;
 
-#if (flash || cpp) @:generic #end
 /**
 	A value and its two links in a Queue. The next link leads toward older cells, and previous leads toward newer ones.
 **/
+#if (flash || cpp) @:generic #end
 class QueueCell<T> {
 	/** Neighbor toward the newest end of the queue. **/
 	public var previous:QueueCell<T>;

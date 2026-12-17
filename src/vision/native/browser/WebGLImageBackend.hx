@@ -22,7 +22,8 @@ class WebGLImageBackend implements DeviceImageStorage {
 	/** Creates image-owned storage when a browser WebGL context is available. **/
 	public static function prepare(image:Image):Bool {
 		final backend = image.backend();
-		if (backend.deviceStorage != null) return backend.prepareDeviceStorage();
+		if (backend.deviceStorage != null)
+			return (backend.deviceStorage is WebGLImageBackend) && backend.prepareDeviceStorage();
 		if (js.Syntax.code("typeof document === 'undefined'")) return false;
 		if (computeRenderer == null) {
 			final context = Browser.document.createCanvasElement().getContextWebGL2();

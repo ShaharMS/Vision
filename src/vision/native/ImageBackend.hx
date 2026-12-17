@@ -13,6 +13,7 @@ import vision.native.portable.CpuImage;
 #if js
 import vision.native.browser.BrowserText;
 import vision.native.browser.WebGLImageBackend;
+import vision.native.browser.WebGpuImageBackend;
 #elseif ((cpp && !cppia && (windows || mac || vision_vulkan)) || (windows && hl && vision_hashlink_screen))
 import vision.native.desktop.DesktopImageStorage;
 #end
@@ -134,9 +135,7 @@ abstract ImageBackend(ImageState) {
 		final backend = image.backend();
 		#if js
 		if (operation != ImageOperation.Grayscale && (backend.isGpuBacked || image.width * 1.0 * image.height >= 65536)) {
-			if (WebGLImageBackend.prepare(image)) {
-				if (WebGLImageBackend.applyView(image, operation, value)) return;
-			}
+			if (WebGpuImageBackend.applyView(image, operation, value) || WebGLImageBackend.applyView(image, operation, value)) return;
 		}
 		#elseif ((cpp && !cppia && (windows || mac || vision_vulkan)) || (windows && hl && vision_hashlink_screen))
 		if (backend.isGpuBacked || image.width * 1.0 * image.height >= 65536) {

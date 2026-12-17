@@ -19,18 +19,19 @@ class HeapsDrawing extends App {
 		check(bitmap.tile.getTexture() == texture, "texture reuse");
 		check(texture.capturePixels().getPixel(0, 0) == 0xFF00FF00, "updated texture");
 		bitmap.dispose();
+		#if js
+		js.Browser.document.body.setAttribute("data-result", "pass");
+		#else
 		Sys.println("Heaps texture assertions passed");
 		Sys.exit(0);
+		#end
 	}
 
 	/**
 		Exits with a named failure if the required invariant is false.
 	**/
 	static function check(condition:Bool, name:String) {
-		if (!condition) {
-			Sys.stderr().writeString('Failed: $name\n');
-			Sys.exit(1);
-		}
+		if (!condition) throw 'Failed: $name';
 	}
 
 	/**

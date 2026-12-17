@@ -11,9 +11,9 @@
             "status": "manual",
             "sourceFile": "src/vision/ds/Font.hx",
             "testFile": "tests/src/tests/PortableTextTest.hx",
-            "members": ["fromBytes", "getCharacters", "getGlyph", "getGlyphById", "toImage"],
+            "members": ["fromBytes", "getCharacters", "getGlyph", "getGlyphById", "toImage", "getAxes", "getAxisValues", "withAxes"],
             "deferredMembers": [],
-            "notes": "Covers portable font loading, missing characters, and image dimensions."
+            "notes": "Covers portable font loading, axis interpolation, variable metrics, missing characters, shaping, and image dimensions."
         },
         "vision.ds.Glyph": {
             "status": "manual",
@@ -27,7 +27,7 @@
             "status": "manual",
             "sourceFile": "src/vision/ds/Screen.hx",
             "testFile": "tests/src/tests/ScreenTest.hx",
-            "members": ["draw", "onFirstDraw", "poll", "capture", "setBounds"],
+            "members": ["draw", "onFirstDraw", "poll", "capture", "setBounds", "fullscreen", "run"],
             "deferredMembers": [],
             "notes": "Offscreen coverage on every target plus browser and native drawing and resizing on Linux, macOS, and Windows."
         },
@@ -949,6 +949,9 @@
                                                                                                                     "tint",
                                                                                                                     "grayscale",
                                                                                                                     "invert",
+                                                                                                                    "crt",
+                                                                                                                    "grain",
+                                                                                                                    "grade",
                                                                                                                     "sepia",
                                                                                                                     "blackAndWhite",
                                                                                                                     "contrast",

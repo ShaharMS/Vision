@@ -1,6 +1,6 @@
 package vision.formats._internal.fonts;
 
-/** Unicode Hangul composition for fonts that supply the composed syllable. **/
+/** Unicode composition and decomposition used before OpenType glyph selection. **/
 @:noCompletion
 class ScriptComposition {
 	static inline var LEADING_JAMO = 0x1100;
@@ -47,5 +47,34 @@ class ScriptComposition {
 			} else result.push(original);
 		}
 		return result;
+	}
+
+	/**
+		Splits the Thai and Lao AM vowel into a combining nasal mark and the long
+		AA vowel. The nasal mark moves before any tone marks on that syllable,
+		so the font can stack the tone mark above it.
+	**/
+	public static function southeastAsianAm(codes:Array<Int>, font:FontData, lao:Bool):Array<Int> {
+		final am = lao ? 0x0eb3 : 0x0e33;
+		final nasal = lao ? 0x0ecd : 0x0e4d;
+		final longA = lao ? 0x0eb2 : 0x0e32;
+		if (font.glyph(nasal) == 0 || font.glyph(longA) == 0) return codes;
+		final result = [];
+		for (code in codes) {
+			if (code != am) {
+				result.push(code);
+				continue;
+			}
+			var index = result.length;
+			while (index > 0 && precedingTone(result[index - 1], lao)) index--;
+			result.insert(index, nasal);
+			result.push(longA);
+		}
+		return result;
+	}
+
+	/** Recognizes the four Thai or Lao tone marks preceding an AM vowel. **/
+	static inline function precedingTone(code:Int, lao:Bool):Bool {
+		return lao ? code >= 0x0ec8 && code <= 0x0ecb : code >= 0x0e48 && code <= 0x0e4b;
 	}
 }

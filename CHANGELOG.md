@@ -1,15 +1,21 @@
 # 3.0.0 (unreleased)
 
+- Added directional `Vision.crt`, seeded `Vision.grain` and curve-based `Vision.grade` with batch commands, WebGPU execution and portable CPU fallback.
+
 - **Breaking change**. Replaced packed image views and `ImageViewShape` with
   independent `ImageView` regions supporting polygons, paths, masks, predicates
   and set operations. Null selects the whole image and empty views select nothing.
   Acceleration batches snapshot selections and support `setView` and `removeView`
-  between commands. Native GPU dispatch respects region bounds and masks.
+  between commands. Fluent calls return `ImageAcceleration` on every target.
+  Canvas and image-element conversions use in-memory snapshots on system targets.
 - **Breaking change**. `Image.underlying` exposes raw ARGB pixels. View state is
   stored separately. Vision 3 files save dimensions and pixels, and imports retain
   support for legacy Vision headers.
 
-- Added portable CFF2 outlines at the font’s default variation settings.
+- Added variable font axis selection through `Font.getAxes()` and `Font.withAxes()`. TrueType and CFF2 outlines and horizontal advances follow the selected instance.
+- Portable text resolves Unicode bidirectional levels and paired brackets. OpenType shaping supports multiple and contextual substitutions, dedicated Indic and Khmer shaping, and Universal Shaping for scripts such as Tibetan, Javanese, and Sinhala.
+- Browser Screen and image batches can use WebGPU. WebGL and Canvas 2D cover startup and fallback, and browser fullscreen requests can start from a user gesture.
+- Added `Screen.run()` for a shared frame callback. System targets wait for frames inside the loop, and browsers schedule them with their animation clock.
 - Added native hxcpp Screen presentation and Image acceleration with Vulkan on Linux, Metal on macOS, and Direct3D 11 on Windows.
 - Added portable lossy WebP decoding for stills and animated frames, including alpha. WebP encoding uses lossless compression.
 - Added `Color` conversions for linear sRGB, OKLab, and OKLCH, including alpha.

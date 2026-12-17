@@ -1,6 +1,10 @@
 package vision.ds;
 
 import haxe.Timer;
+#if js
+import js.Browser;
+import js.Syntax;
+#end
 import vision.ds.specifics.ScreenOptions;
 import vision.exceptions.ScreenError;
 import vision.native.ScreenBackend;
@@ -54,6 +58,13 @@ class Screen {
 	var drewImage = false;
 	var disposed = false;
 	var lastPoll:Null<Float>;
+	var running = false;
+	#if js
+	var animationRequest:Null<Int>;
+	#end
+	#if (js || !sys)
+	var scheduledFrame:Null<Timer>;
+	#end
 
 	/** Opens a new screen with a black background. **/
 	public static function open(x:Int, y:Int, width:Int, height:Int, ?options:ScreenOptions):Screen {
@@ -114,7 +125,9 @@ class Screen {
 	public function maximize():Bool return setWindowMode(Maximize);
 
 	/**
-		Enters desktop fullscreen. Returns false for browser canvases and in-memory screens.
+		Requests fullscreen for this screen. Returns false when the backend
+		cannot submit the request. Browsers require a user gesture and may
+		complete or decline the request after this method returns.
 	**/
 	public function fullscreen():Bool return setWindowMode(Fullscreen);
 
@@ -204,10 +217,87 @@ class Screen {
 		return true;
 	}
 
+	/**
+		Runs the same drawing callback once per frame across targets.
+
+		```haxe
+		final screen = Screen.open(100, 100, 800, 600);
+		screen.run(() -> screen.draw(image));
+		```
+
+		Use `deltaTime` inside the callback to advance animation. Closing the
+		screen ends the loop. Native system targets wait inside the loop until
+		the screen closes. JavaScript schedules frames and returns to the event loop. Use `onClose` for cleanup on either target.
+	**/
+	public function run(draw:Void->Void):Void {
+		checkOpen();
+		if (running) throw new ScreenError("The screen is already running a frame loop");
+		running = true;
+		lastPoll = null;
+		#if (sys && !js)
+		try {
+			while (poll()) draw();
+		} catch (error:Dynamic) {
+			running = false;
+			throw error;
+		}
+		running = false;
+		#else
+		var deadline:Null<Float> = null;
+		function advance(now:Float):Void {
+			if (!running) return;
+			if (deadline == null || now + 0.0005 >= deadline) {
+				final interval = 1.0 / frameRate;
+				deadline = deadline == null || now > deadline + interval ? now + interval : deadline + interval;
+				try {
+					if (!poll()) {
+						running = false;
+						return;
+					}
+					draw();
+				} catch (error:Dynamic) {
+					running = false;
+					throw error;
+				}
+			}
+			if (running) scheduleFrame(advance);
+		}
+		scheduleFrame(advance);
+		#end
+	}
+
+	#if (js || !sys)
+	/** Schedules one callback without holding the browser or event-loop thread. **/
+	function scheduleFrame(advance:Float->Void):Void {
+		#if js
+		if (Syntax.code("(typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function')")) {
+			animationRequest = Browser.window.requestAnimationFrame(now -> {
+				animationRequest = null;
+				advance(now / 1000.0);
+			});
+			return;
+		}
+		#end
+		scheduledFrame = Timer.delay(() -> {
+			scheduledFrame = null;
+			advance(Timer.stamp());
+		}, Math.ceil(1000.0 / frameRate));
+	}
+	#end
+
 	/** Closes the presentation surface and releases its drawing resources. **/
 	public function close():Void {
 		if (disposed) return;
 		disposed = true;
+		running = false;
+		#if js
+		if (animationRequest != null) Browser.window.cancelAnimationFrame(animationRequest);
+		animationRequest = null;
+		#end
+		#if (js || !sys)
+		if (scheduledFrame != null) scheduledFrame.stop();
+		scheduledFrame = null;
+		#end
 		backend.dispose();
 		if (onClose != null) onClose();
 	}

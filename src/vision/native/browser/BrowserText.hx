@@ -1,6 +1,7 @@
 package vision.native.browser;
 
 #if js
+import vision.algorithms.TextDrawing;
 import haxe.io.Bytes;
 import js.Browser;
 import js.Syntax;
@@ -60,7 +61,7 @@ class BrowserText {
 		final canvas = Browser.document.createCanvasElement();
 		final context = canvas.getContext2d();
 		if (context == null) throw new TextDrawingError("Canvas 2D is unavailable.");
-		final lines = ~/\r\n?|\n/g.split(text);
+		final lines = TextDrawing.splitLines(text);
 		final lineHeight = options.lineHeight == 0 ? options.size * 1.25 : options.lineHeight;
 		configure(context, options);
 		for (i in 0...lines.length) {
@@ -102,7 +103,7 @@ class BrowserText {
 	**/
 	static function configure(context:CanvasRenderingContext2D, options:TextOptions):Void {
 		final style = options.italic ? "italic" : "normal";
-		context.font = '$style ${options.weight} ${options.size}pixelX ${options.fontFamily}';
+		context.font = '$style ${options.weight} ${options.size}px ${options.fontFamily}';
 		context.textBaseline = "top";
 		context.textAlign = options.rightToLeft ? "right" : "left";
 		final direction = options.rightToLeft ? "rtl" : "ltr";

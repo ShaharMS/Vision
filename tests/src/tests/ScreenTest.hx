@@ -15,18 +15,20 @@ import js.Browser;
 import js.html.CanvasElement;
 import js.html.webgl.GL;
 import js.lib.Uint8Array;
+import vision.native.browser.BrowserScreenBackend;
+import vision.native.browser.WebGpuScreen;
+import vision.native.browser.WebGpuImageBackend;
+import vision.native.browser.WebGLAccelerationBackend;
+import vision.native.browser.WebGLImageBackend;
 import js.lib.Promise;
 import js.Syntax;
 import vision.Vision;
 import vision.native.browser.CanvasRenderer;
-import vision.ds.Image;
-import vision.ds.Screen;
-import vision.ds.ImageView;
-#else
-import vision.ds.Image;
-import vision.ds.Screen;
-import vision.ds.ImageView;
 #end
+import vision.ds.Image;
+import vision.ds.ImageAcceleration;
+import vision.ds.Screen;
+import vision.ds.ImageView;
 
 /**
 	Offscreen raster behavior, browser rendering and conditional native window presentation.
@@ -80,6 +82,50 @@ class ScreenTest extends utest.Test {
 		Assert.isFalse(screen.poll());
 	}
 
+	/** Uses the same frame callback to draw and close an offscreen screen on every target. **/
+	@:visionTestId("vision.ds.Screen.run#drawAndClose")
+	function test_run__drawAndClose(async:Async):Void {
+		final screen = Screen.open(0, 0, 3, 3, {offscreen: true});
+		final image = new Image(1, 1, 0xff334455);
+		var frames = 0;
+		screen.onClose = () -> {
+			Assert.equals(2, frames);
+			Assert.isFalse(screen.poll());
+			async.done();
+		};
+		screen.run(() -> {
+			frames++;
+			screen.draw(image, 1, 1);
+			ImageAssertions.pixelEquals(screen.capture(), 1, 1, 0xff334455);
+			if (frames == 1) Assert.equals(0.0, screen.deltaTime);
+			else {
+				Assert.isTrue(screen.deltaTime > 0);
+				screen.close();
+			}
+		});
+	}
+
+	/** Checks that canvas import restores the exported dimensions and packed pixels. **/
+	@:visionTestId("vision.ds.Screen.draw#canvasRoundTrip")
+	@:visionMaturity("semantic")
+	@:visionLifecycle("active")
+	function test_draw__canvasRoundTrip():Void {
+		final image = new Image(2, 3, 0xFFFF0000);
+		image.setPixel(1, 2, 0xFF123456);
+		final canvas = image.toJsCanvas();
+		final element = image.toJsImage();
+		final converted = Image.fromJsCanvas(canvas);
+		final restored = Image.fromJsImage(element);
+		Assert.equals(0xFF123456, restored.getPixel(1, 2));
+		image.setPixel(1, 2, 0xFF000000);
+		Assert.equals(0xFF123456, vision.formats.ImageIO.from.framework.js.canvas(canvas).getPixel(1, 2));
+		image.setPixel(1, 2, 0xFF123456);
+		Assert.isFalse(converted.width != image.width
+			|| converted.height != image.height
+			|| converted.exportToBytes().compare(image.exportToBytes()) != 0,
+			"Canvas conversion changed the image");
+	}
+
 	#if vision_browser_tests
 	/** Exercises direct drawing using the software canvas renderer. **/
 	@:visionTestId("vision.ds.Screen.draw#canvas2d")
@@ -126,21 +172,6 @@ class ScreenTest extends utest.Test {
 		});
 	}
 
-	/** Checks that canvas import restores the exported dimensions and packed pixels. **/
-	@:visionTestId("vision.ds.Screen.draw#canvasRoundTrip")
-	@:visionMaturity("semantic")
-	@:visionLifecycle("active")
-	function test_draw__canvasRoundTrip():Void {
-		final image = new Image(2, 3, 0xFFFF0000);
-		image.setPixel(1, 2, 0xFF123456);
-		final canvas = image.toJsCanvas();
-		final converted = Image.fromJsCanvas(canvas);
-		Assert.isFalse(converted.width != image.width
-			|| converted.height != image.height
-			|| converted.exportToBytes().compare(image.exportToBytes()) != 0,
-			"Canvas conversion changed the image");
-	}
-
 	/**
 		Opens a browser Screen and checks geometry, its first-draw callback, pixels across frames, and disposal.
 	**/
@@ -153,7 +184,6 @@ class ScreenTest extends utest.Test {
 			var firstDraws = 0;
 			Assert.isFalse(canvas.style.left != "3px" || canvas.style.top != "4px" || canvas.width != 5 || canvas.height != 6,
 				"Screen did not use the requested geometry");
-			final webGl = preferGpu && canvas.getContextWebGL2() != null;
 			screen.onFirstDraw = () -> {
 				firstDraws++;
 				image.setPixel(0, 0, 0xFF123456);
@@ -171,13 +201,13 @@ class ScreenTest extends utest.Test {
 					Assert.isTrue(screen.processEvents());
 					frames++;
 					if (frames == 1) {
-						expectPixel(canvas, webGl, 1, 2, [18, 52, 86, 255]);
+						ImageAssertions.pixelEquals(screen.capture(), 1, 2, 0xff123456);
 						screen.drawInverted(new Image(1, 1, 0xFF0055BB), 3, 4);
 						Browser.window.requestAnimationFrame(nextFrame);
 						return;
 					}
-					expectPixel(canvas, webGl, 1, 2, [18, 52, 86, 255]);
-					expectPixel(canvas, webGl, 3, 4, [255, 170, 68, 255]);
+					ImageAssertions.pixelEquals(screen.capture(), 1, 2, 0xff123456);
+					ImageAssertions.pixelEquals(screen.capture(), 3, 4, 0xffffaa44);
 					Assert.equals(1, firstDraws);
 					screen.dispose();
 					Assert.isFalse(screen.processEvents(), "Disposed Screen still reports open");
@@ -222,11 +252,147 @@ class ScreenTest extends utest.Test {
 	function test_accelerate__webgl():Void {
 		final source = new Image(3, 2, 0x80204060);
 		source.setPixel(0, 1, 0xff000000);
-		final result = source.accelerate().invert().grayscale(true).invert().commit();
+		final batch:WebGLAccelerationBackend = new WebGLAccelerationBackend(source)
+			.setView(ImageView.rectangle(0, 0, 3, 2))
+			.invert()
+			.grayscale(true)
+			.invert()
+			.removeView();
+		final result = batch.commit();
 		Assert.isTrue(result.backend().deviceStorage != null);
 		Assert.equals(0xff404040, result.getPixel(0, 0));
 		Assert.equals(0xff000000, result.getPixel(0, 1));
 		Assert.equals(0x80204060, source.getPixel(0, 0));
+	}
+
+	/** Verifies actual WebGPU texture pixels, independent of the synchronous capture backing. **/
+	@:visionTestId("vision.ds.Screen.draw#webgpu")
+	@:access(vision.ds.Screen)
+	@:access(vision.native.browser.BrowserScreenBackend)
+	@:access(vision.native.browser.WebGpuScreen)
+	@:access(vision.ds.Image)
+	function test_draw__webgpu(async:Async):Void {
+		if (!Syntax.code("window.visionRequireWebGpu === true")) {
+			Assert.pass();
+			async.done();
+			return;
+		}
+		final screen = Screen.open(4, 2, 6, 5);
+		final backend:BrowserScreenBackend = cast screen.backend;
+		screen.clear(0xff602020);
+		var remaining = 100;
+		function frame(_:Float):Void {
+			final gpu = backend.gpu;
+			if (gpu == null) {
+				if (--remaining > 0) Browser.window.requestAnimationFrame(frame);
+				else {
+					Assert.fail("Browser did not activate WebGPU.");
+					screen.close();
+					async.done();
+				}
+				return;
+			}
+			final source = new Image(2, 2, 0xff123456);
+			final batch:ImageAcceleration = source.accelerate().setView(ImageView.rectangle(0, 0, 1, 2)).invert().removeView();
+			final transformed = batch.commit();
+			Assert.isTrue(transformed.backend().deviceStorage is WebGpuImageBackend);
+
+			final selection = ImageView.mask(0, 0, 2, 2);
+			selection.setMaskPixel(0, 0, true);
+			final masked = source.accelerate().setView(selection).invert().commit();
+			Assert.isTrue(masked.backend().deviceStorage is WebGLImageBackend);
+			ImageAssertions.pixelEquals(masked, 0, 0, 0xffedcba9);
+			ImageAssertions.pixelEquals(masked, 1, 0, 0xff123456);
+
+			final cpuBatch:ImageAcceleration = source.accelerate().setView(selection).setPixel(0, 0, 0xffabcdef).invert();
+			final fallback = cpuBatch.commit();
+			Assert.isFalse(fallback.isGpuBacked);
+			ImageAssertions.pixelEquals(fallback, 0, 0, 0xff543210);
+			ImageAssertions.pixelEquals(fallback, 1, 0, 0xff123456);
+			screen.draw(transformed, 1, 1);
+			transformed.setPixel(0, 0, 0xff000000);
+			Assert.equals(0xff123456, source.getPixel(0, 0));
+			screen.drawInverted(new Image(1, 1, 0x80003399), 4, 3);
+			screen.setBounds(2, 3, 8, 7);
+			Assert.equals("2px", gpu.canvas.style.left);
+			Assert.equals(8, gpu.canvas.width);
+			Assert.equals(7, gpu.canvas.height);
+			ImageAssertions.pixelEquals(screen.capture(), 1, 1, 0xffedcba9);
+			ImageAssertions.pixelEquals(screen.capture(), 2, 1, 0xff123456);
+			final buffer = gpu.device.createBuffer({size: 256 * 7, usage: 0x09});
+			final encoder = gpu.device.createCommandEncoder();
+			encoder.copyTextureToBuffer({texture: gpu.raster}, {buffer: buffer, bytesPerRow: 256}, {width: 8, height: 7});
+			gpu.device.queue.submit([encoder.finish()]);
+			final mapped:Promise<Void> = buffer.mapAsync(1);
+			mapped.then(_ -> {
+				final bytes = new Uint8Array(buffer.getMappedRange());
+				for (sample in [
+					{x: 0, y: 0, rgba: [96, 32, 32, 255]},
+					{x: 1, y: 1, rgba: [237, 203, 169, 255]},
+					{x: 2, y: 1, rgba: [18, 52, 86, 255]},
+					{x: 4, y: 3, rgba: [255, 204, 102, 255]},
+					{x: 7, y: 6, rgba: [0, 0, 0, 255]}
+				]) for (channel in 0...4) Assert.equals(sample.rgba[channel], bytes[sample.y * 256 + sample.x * 4 + channel]);
+				buffer.unmap();
+				buffer.destroy();
+				final lost:Promise<Dynamic> = gpu.device.lost;
+				lost.then(_ -> {
+					Assert.isNull(backend.gpu);
+					Assert.isNull(gpu.canvas.parentElement);
+					ImageAssertions.pixelEquals(screen.capture(), 1, 1, 0xffedcba9);
+					final recovered = backend.displayCanvas();
+					screen.close();
+					Assert.isNull(recovered.parentElement);
+					async.done();
+				});
+				gpu.device.destroy();
+			}, error -> {
+				Assert.fail(Std.string(error));
+				buffer.destroy();
+				screen.close();
+				async.done();
+			});
+		}
+		Browser.window.requestAnimationFrame(frame);
+	}
+
+	/** Enters real browser fullscreen through a trusted click and exits through show. **/
+	@:visionTestId("vision.ds.Screen.fullscreen#browser")
+	function test_fullscreen__browser(async:Async):Void {
+		final screen = Screen.open(0, 0, 30, 20, {preferGpu: false});
+		final canvas:CanvasElement = cast Browser.document.body.lastElementChild;
+		final button = Browser.document.createButtonElement();
+		button.id = "vision-fullscreen-test";
+		button.textContent = "Test fullscreen";
+		button.style.position = "fixed";
+		button.style.zIndex = "1";
+		Browser.document.body.appendChild(button);
+		var entered = false;
+		var changed:js.html.Event->Void = null;
+		changed = _ -> {
+			if (!entered) {
+				Assert.equals(canvas, Browser.document.fullscreenElement);
+				entered = true;
+				Assert.isTrue(screen.show());
+			} else {
+				Assert.isNull(Browser.document.fullscreenElement);
+				Assert.equals(30, screen.capture().width);
+				Browser.document.removeEventListener("fullscreenchange", changed);
+				screen.close();
+				button.remove();
+				async.done();
+			}
+		};
+		button.onclick = _ -> {
+			Browser.document.addEventListener("fullscreenchange", changed);
+			if (!screen.fullscreen()) {
+				Assert.fail("The browser rejected the fullscreen request from a trusted click.");
+				screen.close();
+				button.remove();
+				Browser.document.removeEventListener("fullscreenchange", changed);
+				async.done();
+			}
+		};
 	}
 
 	/** Checks canvas geometry and retained pixels after resizing with each renderer preference. **/

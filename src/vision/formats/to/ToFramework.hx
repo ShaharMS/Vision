@@ -7,13 +7,11 @@ import vision.formats._internal.images.FrameworkImageIO;
     A class for saving images to different frameworks
 **/
 @:noCompletion class ToFramework {
-    #if js
-    /** Browser canvas and HTML image element conversions. **/
+    /** Canvas and image conversions backed by pixel snapshots outside the browser. **/
     public var js = {
         canvas: (image:Image) -> FrameworkImageIO.toJsCanvas(image),
         image: (image:Image) -> FrameworkImageIO.toJsImage(image)
     }
-    #end
     #if flixel
     /** Flixel sprite conversion. **/
     public var flixel = {
