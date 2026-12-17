@@ -8,6 +8,9 @@ import vision.algorithms.BilateralFilter;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Bilateral smoothing on gradient, tiny and checkerboard input.
+**/
 @:access(vision.algorithms.BilateralFilter)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

@@ -5,6 +5,9 @@ import utest.Assert;
 import vision.ds.ByteArray;
 import vision.ds.PixelFormat;
 
+/**
+	Packed channel layout conversion.
+**/
 @:access(vision.ds.PixelFormat)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

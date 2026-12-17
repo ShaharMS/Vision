@@ -120,6 +120,9 @@ abstract ByteArray(Bytes) from Bytes to Bytes {
         return this.setInt32(pos, value);
     }
 
+    /**
+        Reads four bytes at the specified byte offset as an unsigned little-endian integer.
+    **/
     public inline function getUInt32(pos:Int):UInt {
         return this.getInt32(pos);
     }
@@ -200,7 +203,7 @@ abstract ByteArray(Bytes) from Bytes to Bytes {
     } 
 
     /**
-        Turns this `ByteArray` into an array of ints, from -255 to 255
+        Copies the bytes into an array of unsigned integers in the range zero through 255.
     **/
     public inline function toArray():Array<Int> {
         return [for (i in 0...this.length) this.get(i)]; // Probably needs a change

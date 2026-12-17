@@ -9,6 +9,9 @@ import vision.algorithms.Sobel;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Gradient response and thresholded edge masks on small deterministic images.
+**/
 @:access(vision.algorithms.Sobel)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

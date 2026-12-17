@@ -3,6 +3,9 @@ package tests;
 import tests.support.CollectionAssertions;
 import vision.algorithms.Radix;
 
+/**
+	Integer radix ordering with distinct and repeated values.
+**/
 @:access(vision.algorithms.Radix)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

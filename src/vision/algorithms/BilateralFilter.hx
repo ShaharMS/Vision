@@ -1,18 +1,25 @@
 package vision.algorithms;
 
+using vision.tools.ImageTools;
+
 import haxe.ds.Vector;
 import vision.ds.Color;
 import vision.ds.Array2D;
 import vision.ds.Image;
 
+/**
+	Smooths similar colors while preserving strong boundaries. Each neighbor
+	gets a spatial Gaussian weight based on distance and a second weight based
+	on RGB difference. Multiplying the two weights makes nearby, similar colors
+	matter most. The second Gaussian is precomputed as a lookup table.
+**/
 class BilateralFilter {
 	/**
-		Applies bilateral filtering.
-
-		@param image The image to work with
-		@param distanceSigma The sigma values used to generate the gaussian kernel. the kernel's size is 6`distanceSigma`, since 3`distanceSigma` is the radius
-		@param intensitySigma The sigma used to calculate the intensity vector
-		@return Image
+		Filters selected pixels in place and returns the supplied image.
+		Distance sigma controls neighborhood size in pixels. Intensity sigma controls
+		how much RGB difference reduces a neighbor's weight. Both should be positive.
+		The window is clipped at image edges. Previously written pixels can contribute
+		to later neighborhoods because reads and writes use the same image.
 	**/
 	public static function filter(image:Image, distanceSigma:Float, intensitySigma:Float):Image {
 		var gaussianKernelMatrix:Array2D<Float>;
@@ -46,6 +53,9 @@ class BilateralFilter {
 		/*
 			A *way* faster, but slightly imprecise way to compute intensity difference.
 		 */
+		/**
+			Returns the truncated Euclidean RGB distance used to index the intensity weight table.
+		**/
 		inline function getIntensityDifferenceForVectorPosition(firstColor:Color, secondColor:Color):Int {
 			final redDifference = (secondColor.red) - (firstColor.red);
 			final greenDifference = (secondColor.green) - (firstColor.green);
@@ -55,10 +65,10 @@ class BilateralFilter {
 		}
 
 		image.forEachPixelInView((x, y, color) -> {
-			var numeratorSumR = 0.,
-				numeratorSumG = 0.,
-				numeratorSumB = 0.,
-				denominatorSum = 0.,
+			var weightedRed = 0.,
+				weightedGreen = 0.,
+				weightedBlue = 0.,
+				totalWeight = 0.,
 				kernelPositionWeight = 0.;
 
 			// needed to transform the kernelSize into something a for loop can work with
@@ -78,10 +88,10 @@ class BilateralFilter {
 						];
 
 						// process each color component separately.
-						numeratorSumR += kernelPositionWeight * kernelPositionIntensity.red;
-						numeratorSumG += kernelPositionWeight * kernelPositionIntensity.green;
-						numeratorSumB += kernelPositionWeight * kernelPositionIntensity.blue;
-						denominatorSum += kernelPositionWeight;
+						weightedRed += kernelPositionWeight * kernelPositionIntensity.red;
+						weightedGreen += kernelPositionWeight * kernelPositionIntensity.green;
+						weightedBlue += kernelPositionWeight * kernelPositionIntensity.blue;
+						totalWeight += kernelPositionWeight;
 					}
 				}
 			}
@@ -91,9 +101,9 @@ class BilateralFilter {
 				x,
 				y,
 				Color.fromRGBA(
-					(Std.int(Math.round(numeratorSumR / denominatorSum)) & 0xFF),
-					(Std.int(Math.round(numeratorSumG / denominatorSum)) & 0xFF),
-					(Std.int(Math.round(numeratorSumB / denominatorSum)) & 0xFF)
+					(Std.int(Math.round(weightedRed / totalWeight)) & 0xFF),
+					(Std.int(Math.round(weightedGreen / totalWeight)) & 0xFF),
+					(Std.int(Math.round(weightedBlue / totalWeight)) & 0xFF)
 				)
 			);
 		});

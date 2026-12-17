@@ -12,6 +12,9 @@ import haxe.zip.Entry;
 
 using StringTools;
 
+/**
+	Compiles and runs the Vision test matrix on the local machine. Command-line and environment filters select targets and phases.
+**/
 class LocalCi {
     static var DEFAULT_TARGETS = [
         "interp",
@@ -31,6 +34,9 @@ class LocalCi {
     static var DEFAULT_LIBS = ["vision", "format", "utest"];
     static var DEFAULT_CLASS_PATH = "tests/src";
 
+    /**
+        Resolves the run configuration, optionally sets up Haxe libraries, and runs the requested phases for each target.
+    **/
     static function main() {
         var config = parseArgs(Sys.args());
         if (config.showHelp) {
@@ -63,6 +69,9 @@ class LocalCi {
         Sys.println("\nLocal CI completed successfully.");
     }
 
+    /**
+        Applies defaults, environment overrides and command-line options to build the local run configuration.
+    **/
     static function parseArgs(args:Array<String>) {
         var targets = DEFAULT_TARGETS.copy();
         var compile = true;
@@ -142,11 +151,14 @@ class LocalCi {
         };
     }
 
+    /**
+        Prints the supported target, phase and dependency flags.
+    **/
     static function printHelp() {
         Sys.println("Local CI runner for Vision tests");
         Sys.println("");
         Sys.println("Usage:");
-        Sys.println("  haxe tests/ci/local-ci.hxml -- [options]");
+        Sys.println("  haxe -cp tests/ci --run LocalCi [options]");
         Sys.println("");
         Sys.println("Options:");
         Sys.println("  --targets=interp,neko,hl,...   Run specific targets");
@@ -160,6 +172,9 @@ class LocalCi {
         Sys.println("  --help                        Show this help");
     }
 
+    /**
+        Installs the requested libraries and points haxelib dev vision at the current checkout.
+    **/
     static function installHaxelibs(libs:Array<String>) {
         for (lib in libs) {
             Sys.println("Installing haxelib " + lib + " (if needed)...");
@@ -169,6 +184,9 @@ class LocalCi {
         Sys.command("haxelib", ["dev", "vision", Sys.getCwd()]);
     }
 
+    /**
+        Combines common test libraries with the dependencies required by the requested targets.
+    **/
     static function collectRequiredLibs(targets:Array<String>):Array<String> {
         var libs = DEFAULT_LIBS.copy();
         for (target in targets) {
@@ -187,10 +205,16 @@ class LocalCi {
         return libs;
     }
 
+    /**
+        Appends a dependency only when the list does not already contain it.
+    **/
     static inline function addUnique(items:Array<String>, value:String) {
         if (items.indexOf(value) == -1) items.push(value);
     }
 
+    /**
+        Constructs compiler arguments for the selected target and builds its test output.
+    **/
     static function compileTarget(target:String, config:{targets:Array<String>, compile:Bool, run:Bool, skipInstall:Bool, allowInline:Bool, allowInlineTargets:Array<String>, skipGolden:Bool, skipInvalidTests:Bool, showHelp:Bool}):Bool {
         Sys.println("\n==> Compile " + target);
 		if (target == "interp") {
@@ -286,6 +310,9 @@ class LocalCi {
         return Sys.command("haxe", args) == 0;
     }
 
+    /**
+        Compiles each Neko suite group separately with dead code elimination to limit generated function scope.
+    **/
     static function compileNekoBatches(baseArgs:Array<String>):Bool {
         for (batch in 1...9) {
             Sys.println("  batch " + batch);
@@ -305,6 +332,9 @@ class LocalCi {
         return true;
     }
 
+    /**
+        Selects the target runtime and launches the compiled suite.
+    **/
     static function runTarget(target:String, config:{targets:Array<String>, compile:Bool, run:Bool, skipInstall:Bool, allowInline:Bool, allowInlineTargets:Array<String>, skipGolden:Bool, skipInvalidTests:Bool, showHelp:Bool}):Bool {
         Sys.println("\n==> Run " + target);
         var isWindows = Sys.systemName() == "Windows";
@@ -383,6 +413,9 @@ class LocalCi {
         }
     }
 
+    /**
+        Runs the individual Neko suite groups and reports whether all of them succeed.
+    **/
     static function runNekoBatches(isWindows:Bool):Bool {
         var command = isWindows ? "neko.exe" : "neko";
         for (batch in 1...9) {
@@ -394,6 +427,9 @@ class LocalCi {
         return true;
     }
 
+    /**
+        Checks or prepares the runtime and its dependent tools for the selected target.
+    **/
     static function ensureRuntime(target:String, isWindows:Bool):Bool {
         switch (target) {
             case "hl":
@@ -424,12 +460,18 @@ class LocalCi {
         }
     }
 
+    /**
+        Returns the JVM-family default unless configuration explicitly enables inlining.
+    **/
     static function shouldDisableInline(target:String, config:{allowInline:Bool, allowInlineTargets:Array<String>}):Bool {
         if (config.allowInline) return false;
         if (config.allowInlineTargets != null && config.allowInlineTargets.indexOf(target) != -1) return false;
         return target == "java" || target == "jvm";
     }
 
+    /**
+        Checks PATH and attempts the configured Windows installation when needed.
+    **/
     static function ensureTool(isWindows:Bool, command:String, wingetIds:Array<String>, chocoId:String, forceInstall:Bool = false):Bool {
         if (!forceInstall && commandExists(command, isWindows)) return true;
 
@@ -456,6 +498,9 @@ class LocalCi {
         return false;
     }
 
+    /**
+        Uses the platform command lookup utility to test executable availability.
+    **/
     static function commandExists(command:String, isWindows:Bool):Bool {
         var probe = isWindows ? "where" : "which";
         var cmd = isWindows && command.indexOf(".") == -1 ? command + ".exe" : command;
@@ -464,6 +509,9 @@ class LocalCi {
         return false;
     }
 
+    /**
+        Attempts installation through supported Windows package managers.
+    **/
     static function tryInstallWindows(wingetIds:Array<String>, chocoId:String):Bool {
         if (commandExists("winget", true)) {
             var attempted = false;
@@ -489,6 +537,9 @@ class LocalCi {
         return false;
     }
 
+    /**
+        Tries local or package-managed installation first, then uses a matching release archive on Windows.
+    **/
     static function ensureToolOrDownload(isWindows:Bool, command:String, wingetIds:Array<String>, chocoId:String, repo:String, assetPattern:EReg, exeName:String, forceInstall:Bool = false):Bool {
         if (ensureTool(isWindows, command, wingetIds, chocoId, forceInstall)) return true;
         if (!isWindows) return false;
@@ -496,15 +547,18 @@ class LocalCi {
         var installDir = Path.join([Sys.getCwd(), "tools", command]);
         Sys.println("Attempting direct download for " + command + " from GitHub...");
         if (downloadAndExtractFromGithub(repo, assetPattern, installDir)) {
-            var exeDir = findExecutableDir(installDir, exeName);
-            if (exeDir != null) {
-                prependPath(exeDir);
-                return commandExists(command, true) || FileSystem.exists(Path.join([exeDir, exeName]));
+            var executableDirectory = findExecutableDir(installDir, exeName);
+            if (executableDirectory != null) {
+                prependPath(executableDirectory);
+                return commandExists(command, true) || FileSystem.exists(Path.join([executableDirectory, exeName]));
             }
         }
         return false;
     }
 
+    /**
+        Checks the Neko runtime and, on Windows, attempts to install a compatible version when needed.
+    **/
     static function ensureNekoRuntime(isWindows:Bool):Bool {
         var hasNeko = commandExists("neko", isWindows);
         var versionOk = hasNeko && (isWindows ? isNekoVersionOk() : true);
@@ -526,6 +580,9 @@ class LocalCi {
         return false;
     }
 
+    /**
+        Reads the Neko version and checks for version 2.4 or later.
+    **/
     static function isNekoVersionOk():Bool {
         try {
             var process = new Process("neko", ["-version"]);
@@ -541,6 +598,9 @@ class LocalCi {
         return false;
     }
 
+    /**
+        Checks for jar on PATH, then looks in the active Java installation’s bin directory.
+    **/
     static function ensureJavaJar(isWindows:Bool):Bool {
         if (commandExists("jar", isWindows)) return true;
         var javaHome = getJavaHome();
@@ -559,6 +619,9 @@ class LocalCi {
         return false;
     }
 
+    /**
+        Reads java.home from the runtime settings, falling back to the JAVA_HOME environment value.
+    **/
     static function getJavaHome():Null<String> {
         try {
             var process = new Process("java", ["-XshowSettings:properties", "-version"]);
@@ -575,6 +638,9 @@ class LocalCi {
         return Sys.getEnv("JAVA_HOME");
     }
 
+    /**
+        Adds a directory to the process search path when the current string does not contain it.
+    **/
     static function prependPath(path:String) {
         var current = Sys.getEnv("PATH");
         if (current == null || current.length == 0) {
@@ -586,6 +652,9 @@ class LocalCi {
         }
     }
 
+    /**
+        Queries the latest release assets, selects the first matching archive, then downloads and extracts it.
+    **/
     static function downloadAndExtractFromGithub(repo:String, assetPattern:EReg, destDir:String):Bool {
         try {
             var apiUrl = "https://api.github.com/repos/" + repo + "/releases/latest";
@@ -617,6 +686,9 @@ class LocalCi {
         return false;
     }
 
+    /**
+        Fetches the URL response text with the local CI user agent.
+    **/
     static function httpGetText(url:String):String {
         var data:String = null;
         var http = new Http(url);
@@ -627,6 +699,9 @@ class LocalCi {
         return data;
     }
 
+    /**
+        Requests binary response bytes and returns null when the request fails.
+    **/
     static function downloadBytes(url:String):Null<Bytes> {
         var bytes:Bytes = null;
         var http = new Http(url);
@@ -637,6 +712,9 @@ class LocalCi {
         return bytes;
     }
 
+    /**
+        Creates the entry directory or writes one decompressed file beneath the requested extraction path.
+    **/
     static function extractZipEntry(destDir:String, entry:Entry):Void {
         var outPath = Path.join([destDir, entry.fileName]);
         if (entry.fileName.endsWith("/")) {
@@ -651,6 +729,9 @@ class LocalCi {
         sys.io.File.saveBytes(outPath, data);
     }
 
+    /**
+        Traverses the supplied tree to find the directory containing the named executable.
+    **/
     static function findExecutableDir(root:String, exeName:String):Null<String> {
         if (!FileSystem.exists(root)) return null;
         var stack = [root];
@@ -668,6 +749,9 @@ class LocalCi {
         return null;
     }
 
+    /**
+        Searches platform installation directories for a matching command.
+    **/
     static function findExecutableInCommonLocations(command:String):Null<String> {
         var programFiles = Sys.getEnv("ProgramFiles");
         var programFilesX86 = Sys.getEnv("ProgramFiles(x86)");
@@ -712,6 +796,9 @@ class LocalCi {
         return null;
     }
 
+    /**
+        Prefers the host from the active hxcpp checkout, then searches PATH.
+    **/
     static function findCppiaExecutable(isWindows:Bool):Null<String> {
         var exe = isWindows ? "cppia.exe" : "cppia";
         var hxcppPath = getHaxelibPath("hxcpp");
@@ -733,15 +820,24 @@ class LocalCi {
         return null;
     }
 
+    /**
+        Checks whether the platform’s LuaJIT command is available.
+    **/
     static function isLuaJitAvailable(isWindows:Bool):Bool {
         return commandExists(isWindows ? "luajit.exe" : "luajit", isWindows);
     }
 
+    /**
+        Uses LuaJIT when found, otherwise selects the Lua command for the platform.
+    **/
     static function getLuaRuntime(isWindows:Bool):String {
         if (isLuaJitAvailable(isWindows)) return isWindows ? "luajit.exe" : "luajit";
         return isWindows ? "lua.exe" : "lua";
     }
 
+    /**
+        Verifies the Lua regex and socket modules, attempting installation through LuaRocks where available.
+    **/
     static function ensureLuaPcre(isWindows:Bool):Bool {
         var luaCmd = getLuaRuntime(isWindows);
         configureLuaRocksEnv();
@@ -771,11 +867,17 @@ class LocalCi {
         return false;
     }
 
+    /**
+        Starts Lua to check whether it can load the requested module.
+    **/
     static function testLuaModule(luaCmd:String, module:String):Bool {
         var args = ["-e", "require('" + module + "')"];
         return Sys.command(luaCmd, args) == 0;
     }
 
+    /**
+        Adds user LuaRocks module locations to the process environment when available.
+    **/
     static function configureLuaRocksEnv() {
         var appData = Sys.getEnv("APPDATA");
         if (appData == null) return;
@@ -794,6 +896,9 @@ class LocalCi {
         }
     }
 
+    /**
+        Adds the expected MinGW compiler directory on Windows when present.
+    **/
     static function configureLuaBuildEnv() {
         var mingwBin = Path.join(["C:\\", "msys64", "mingw64", "bin"]);
         if (FileSystem.exists(mingwBin)) {
@@ -801,12 +906,18 @@ class LocalCi {
         }
     }
 
+    /**
+        Returns the discovered MinGW compiler path or a generic gcc command.
+    **/
     static function getLuaBuildCC():String {
         var gcc = Path.join(["C:\\", "msys64", "mingw64", "bin", "gcc.exe"]);
         if (FileSystem.exists(gcc)) return gcc;
         return "gcc";
     }
 
+    /**
+        Returns the first executable path found by the platform lookup command.
+    **/
     static function getCommandPath(command:String, isWindows:Bool):Null<String> {
         try {
             var probe = isWindows ? "where" : "which";
@@ -821,6 +932,9 @@ class LocalCi {
         return null;
     }
 
+    /**
+        Reads the first non-option path reported for a Haxe library.
+    **/
     static function getHaxelibPath(lib:String):Null<String> {
         var process = new Process("haxelib", ["path", lib]);
         var output = process.stdout.readAll().toString();
@@ -835,12 +949,18 @@ class LocalCi {
         return null;
     }
 
+    /**
+        Creates the directory when it does not yet exist.
+    **/
     static function ensureDirectory(path:String) {
         if (!FileSystem.exists(path)) {
             FileSystem.createDirectory(path);
         }
     }
 
+    /**
+        Builds the PHP interpreter options for the configured extensions.
+    **/
     static function getPhpArgs():Array<String> {
         var args:Array<String> = [];
         if (Sys.getEnv("VISION_PHP_DISABLE_MBSTRING") != "1") {

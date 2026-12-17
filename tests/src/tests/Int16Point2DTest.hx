@@ -4,10 +4,16 @@ import tests.support.ApproxAssertions;
 import utest.Assert;
 import vision.ds.Int16Point2D;
 
+/**
+	Signed compact coordinate fields and point conversions.
+**/
 @:access(vision.ds.Int16Point2D)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class Int16Point2DTest extends utest.Test {
+	/**
+		Creates the point fixture with fixed, distinct coordinates.
+	**/
 	function createPoint():Int16Point2D {
 		return new Int16Point2D(-12, 34);
 	}

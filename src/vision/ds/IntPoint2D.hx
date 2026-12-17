@@ -5,13 +5,16 @@ import vision.ds.Point2D;
 import haxe.Int64;
 
 #if (((hl_ver >= version("1.12.0") && !hl_legacy32) || cpp || cs) && !vision_disable_point_alloc_optimization)
+/** Allocation-free packed representation. **/
 private typedef Impl = haxe.Int64;
 #else
+/** Fallback for targets that store the two coordinate words in a small object. **/
 @:structInit
 private class Impl {
 	public var high:Int;
 	public var low:Int;
 
+	/** Stores horizontal and vertical coordinates in the high and low words, respectively. **/
 	public inline function new(x:Int, y:Int) {
 		high = x;
 		low = y;
@@ -20,7 +23,7 @@ private class Impl {
 #end
 
 /**
-	A 2D point represented by two, 32-bit integers.
+	A point with two signed 32-bit coordinates. Where supported, the representation packs both coordinates into one Int64 to avoid allocating a point object.
 **/
 abstract IntPoint2D(Impl) {
 
@@ -34,6 +37,7 @@ abstract IntPoint2D(Impl) {
 	**/
 	public var y(get, set):Int;
 
+	/** Creates a point from signed integer coordinates. **/
 	public extern inline function new(x:Int, y:Int) {
 		#if (((hl_ver >= version("1.12.0") && !hl_legacy32) || cpp || cs) && !vision_disable_point_alloc_optimization)
 		this = Int64.make(x, y);
@@ -68,12 +72,14 @@ abstract IntPoint2D(Impl) {
 		return x;
 	}
 
+	/** Copies the decoded coordinates into a floating-point point. **/
 	@:to public inline function toPoint2D():Point2D {
 		return new Point2D(x, y);
 	}
 
-	@:from public static inline function fromPoint2D(p:Point2D):IntPoint2D {
-		return new IntPoint2D(Std.int(p.x), Std.int(p.y));
+	/** Converts a floating-point point by truncating both coordinates toward zero. **/
+	@:from public static inline function fromPoint2D(point:Point2D):IntPoint2D {
+		return new IntPoint2D(Std.int(point.x), Std.int(point.y));
 	}
 
 	/**
@@ -91,12 +97,7 @@ abstract IntPoint2D(Impl) {
 	}
 
 	/**
-		Gets the distance between `this` and `point`.
-
-		If `this` and `point` are have the same `x` & `y` position, `0` is returned.
-
-		@param point The second point to calculate the distance to
-		@return A `Float` representing the distance. `0` if `this` and `point` are congruent.
+		Returns the Euclidean distance to the other point, using the horizontal and vertical displacements.
 	**/
 	public inline function distanceTo(point:IntPoint2D):Float {
 		return Math.sqrt(Math.pow(x - point.x, 2) + Math.pow(y - point.y, 2));
@@ -104,24 +105,14 @@ abstract IntPoint2D(Impl) {
 
 	
 	/**
-		Gets the angle between `this` and `point`, in degrees.
-
-		If `this` and `point` are have the same `x` & `y` position, `0` is returned.
-
-		@param point The second point to calculate the angle to.
-		@return A `Float` representing the angle, in degrees. `0` if `this` and `point` are congruent.
+		Returns the bearing to point in degrees, measured from positive x toward positive y.
 	**/
 	public inline function degreesTo(point:Point2D):Float {
 		return MathTools.degreesFromPointToPoint2D(cast(this, IntPoint2D), point);
 	}
 
 	/**
-		Gets the angle between `this` and `point`, in radians.
-
-		If `this` and `point` are have the same `x` & `y` position, `0` is returned.
-
-		@param point The second point to calculate the angle to.
-		@return A `Float` representing the angle, in radians. `0` if `this` and `point` are congruent.
+		Returns the bearing to point in radians, using atan2 of vertical and horizontal displacement.
 	**/
 	public inline function radiansTo(point:Point2D):Float {
 		return MathTools.radiansFromPointToPoint2D(cast(this, IntPoint2D), point);

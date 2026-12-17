@@ -2,6 +2,9 @@ package vision.ds;
 
 import vision.tools.MathTools;
 
+/**
+	A mutable two-dimensional point with floating-point coordinates. In image space x is the column and y is the row.
+**/
 @:structInit
 class Point2D {
 	/**
@@ -42,36 +45,21 @@ class Point2D {
 	}
 
 	/**
-		Gets the distance between `this` and `point`.
-
-		If `this` and `point` are have the same `x` & `y` position, `0` is returned.
-
-		@param point The second point to calculate the distance to
-		@return A `Float` representing the distance. `0` if `this` and `point` are congruent.
+		Returns the straight-line distance to point, computed as the square root of the sum of squared coordinate differences.
 	**/
 	public inline function distanceTo(point:Point2D):Float {
 		return MathTools.distanceBetweenPoints(this, point);
 	}
 
 	/**
-		Gets the angle between `this` and `point`, in degrees.
-
-		If `this` and `point` are have the same `x` & `y` position, `0` is returned.
-
-		@param point The second point to calculate the angle to.
-		@return A `Float` representing the angle, in degrees. `0` if `this` and `point` are congruent.
+		Returns the bearing from this point to point in degrees, measured from the positive x axis toward the positive y axis.
 	**/
 	public inline function degreesTo(point:Point2D):Float {
 		return MathTools.degreesFromPointToPoint2D(this, point);
 	}
 
 	/**
-		Gets the angle between `this` and `point`, in radians.
-
-		If `this` and `point` are have the same `x` & `y` position, `0` is returned.
-
-		@param point The second point to calculate the angle to.
-		@return A `Float` representing the angle, in radians. `0` if `this` and `point` are congruent.
+		Returns the bearing from this point to point in radians, using atan2 of vertical and horizontal displacement.
 	**/
 	public inline function radiansTo(point:Point2D):Float {
 		return MathTools.radiansFromPointToPoint2D(this, point);

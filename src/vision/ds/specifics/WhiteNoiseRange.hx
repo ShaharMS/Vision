@@ -1,5 +1,8 @@
 package vision.ds.specifics;
 
+/**
+	Number of discrete grayscale levels available to white noise generation.
+**/
 enum abstract WhiteNoiseRange(Int) from Int to Int {
 
     /**

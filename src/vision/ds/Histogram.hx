@@ -3,8 +3,11 @@ package vision.ds;
 import haxe.ds.IntMap;
 
 /**
- * A 2D graph, usually represents a sorted distribution of numerical values.
- */
+	Tracks counts indexed by nonnegative integer values. Each index is a bin,
+	and incrementing a bin records another occurrence of that value. Summing the
+	bin counts gives the total. The median treats positive counts as repeated
+	samples in sorted order and selects the upper middle sample.
+**/
 class Histogram {
 	var underlying:Array<Null<Int>>;
 
@@ -14,7 +17,7 @@ class Histogram {
 	public var length(get, null):Int = 0;
 
 	/**
-		The value at the middle of this `Histogram`.
+		The upper median of the positive bin counts. For an even sample count, returns the higher of the two middle values.
 	**/
 	public var median(get, null):Int;
 
@@ -41,18 +44,24 @@ class Histogram {
 		return cast this;
 	}
 
+	/**
+		Expands occupied bins in ascending order and returns the value at floor(sampleCount / 2). Query after adding at least one sample.
+	**/
 	function get_median():Int {
-		var temp = [];
-		for (i in 0...underlying.length) {
-			if (underlying[i] == null) continue
+		var orderedSamples = [];
+		for (binIndex in 0...underlying.length) {
+			if (underlying[binIndex] == null) continue
 			else {
-				for (_ in 0...underlying[i]) temp.push(i);
+				for (_ in 0...underlying[binIndex]) orderedSamples.push(binIndex);
 			}
 		}
-		final offset = temp.length % 2;
-		return temp[Std.int((temp.length - offset) / 2)];
+		final offset = orderedSamples.length % 2;
+		return orderedSamples[Std.int((orderedSamples.length - offset) / 2)];
 	}
 
+	/**
+		Returns the sum of all assigned bin counts, including negative counts created by decrementing empty bins.
+	**/
 	function get_length():Int {
 		var total = 0;
 		for (count in underlying) {

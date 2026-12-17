@@ -15,8 +15,7 @@ import vision.ds.specifics.HoughLineOptions;
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 /**
-	Compatibility suite for the legacy ray-returning `SimpleHough` shim.
-	Standard theta/rho behavior lives in `HoughStandardTest`.
+	Compatibility line detection and drawing wrappers around Hough.
 **/
 class SimpleHoughTest extends utest.Test {
 	@:visionTestId("vision.algorithms.SimpleHough.detectLines#default")
@@ -100,6 +99,9 @@ class SimpleHoughTest extends utest.Test {
 		ImageAssertions.pixelEquals(result, 2, 2, Color.CYAN);
 	}
 
+	/**
+		Checks whether any detected ray matches the expected horizontal row.
+	**/
 	function hasHorizontalRay(rays:Array<Ray2D>, expectedY:Float, tolerance:Float = 0.01):Bool {
 		for (ray in rays) {
 			var nextPoint = ray.getPointAtX(ray.point.x + 5);
@@ -110,6 +112,9 @@ class SimpleHoughTest extends utest.Test {
 		return false;
 	}
 
+	/**
+		Checks the detected rays for a match under the test tolerance.
+	**/
 	function hasMatchingRay(rays:Array<Ray2D>, expected:Ray2D, tolerance:Float = 0.01):Bool {
 		for (ray in rays) {
 			if (Math.abs(ray.point.x - expected.point.x) <= tolerance

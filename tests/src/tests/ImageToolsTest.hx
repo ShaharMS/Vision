@@ -1,11 +1,15 @@
 package tests;
 
+import tests.support.ExceptionAssertions;
+import tests.support.ApproxAssertions;
 import tests.support.CollectionAssertions;
-import tests.support.ColorAssertions;
+import tests.support.ManualFixtures;
 import tests.support.Factories;
 import tests.support.ImageAssertions;
 import utest.Assert;
+import vision.exceptions.LibraryRequired;
 import vision.ds.Color;
+import vision.ds.Point2D;
 import vision.ds.Image;
 import vision.ds.ImageFormat;
 import vision.ds.ImageResizeAlgorithm;
@@ -16,12 +20,20 @@ import sys.FileSystem;
 import sys.io.File;
 #end
 
+using vision.tools.ImageTools;
+
+/**
+	Image extension methods, neighborhood sampling and file or byte conversion.
+**/
 @:access(vision.tools.ImageTools)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class ImageToolsTest extends utest.Test {
 	static var tempFileCounter:Int = 0;
 
+	/**
+		Builds a raster with distinguishable neighbor values.
+	**/
 	function labeledImage():Image {
 		var image = new Image(3, 3, 0x00000000);
 		var colors = [
@@ -37,11 +49,17 @@ class ImageToolsTest extends utest.Test {
 		return image;
 	}
 
+	/**
+		Collects iterator samples into an array for order checks.
+	**/
 	function neighborValues(iterator:Iterator<Color>):Array<Color> {
 		return [for (value in iterator) value];
 	}
 
 	#if sys
+	/**
+		Supplies a temporary path and cleans it up after the test action.
+	**/
 	function withTempVisionPath(prefix:String, run:String->Void):Void {
 		var tempRoot = Sys.getEnv("TEMP");
 		if (tempRoot == null || tempRoot == "") {
@@ -99,23 +117,6 @@ class ImageToolsTest extends utest.Test {
 		#end
 	}
 
-	@:visionTestId("vision.tools.ImageTools.saveToFile#default")
-	@:visionMaturity("semantic")
-	@:visionLifecycle("active")
-	function test_saveToFile__default() {
-		#if sys
-		withTempVisionPath("save-to-file", function(path) {
-			var source = Factories.checkerboardImage(4, 4, 1);
-			var expected = ImageTools.exportToBytes(source, ImageFormat.VISION);
-			Reflect.callMethod(ImageTools, Reflect.field(ImageTools, "saveToFile"), [source, path, ImageFormat.VISION]);
-			Assert.isTrue(FileSystem.exists(path));
-			CollectionAssertions.bytes(expected.toArray(), File.getBytes(path));
-		});
-		#else
-		Assert.pass();
-		#end
-	}
-
 	@:visionTestId("vision.tools.ImageTools.loadFromURL#default")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
@@ -151,11 +152,24 @@ class ImageToolsTest extends utest.Test {
 		ImageAssertions.pixelEquals(result, 2, 2, 0xFF000099);
 	}
 
+	@:visionTestId("vision.tools.ImageTools.loadFromBytes#legacyVisionHeader")
+	function test_loadFromBytes__legacyVisionHeader() {
+		final bytes = haxe.io.Bytes.ofHex("0200010000000100000000ff112233ff445566");
+		final image = ImageTools.loadFromBytes(new Image(0, 0), bytes, ImageFormat.VISION);
+		ImageAssertions.hasDimensions(image, 2, 1);
+		ImageAssertions.pixelEquals(image, 1, 0, 0xff445566);
+		final stored = vision.formats.ImageIO.from.bytes.vision(bytes);
+		Assert.equals(1, stored.getView().x);
+		Assert.equals(1, stored.getView().width);
+	}
+
 	@:visionTestId("vision.tools.ImageTools.loadFromBytes#tiny")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_loadFromBytes__tiny() {
-		#if (python || cs)
+		#if (!format && !js)
+		ExceptionAssertions.throwsType(() -> ImageTools.loadFromBytes(new Image(0, 0), new vision.ds.ByteArray(0), ImageFormat.PNG), LibraryRequired);
+		#elseif (python || cs)
 		Assert.pass();
 		#else
 		var source = Factories.checkerboardImage(2, 2, 1);
@@ -171,12 +185,16 @@ class ImageToolsTest extends utest.Test {
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_loadFromBytes__checkerboard() {
+		#if (!format && !js)
+		ExceptionAssertions.throwsType(() -> ImageTools.loadFromBytes(new Image(0, 0), new vision.ds.ByteArray(0), ImageFormat.BMP), LibraryRequired);
+		#else
 		var source = Factories.checkerboardImage(4, 4, 1);
 		var bytes = ImageTools.exportToBytes(source, ImageFormat.BMP);
 		var result = ImageTools.loadFromBytes(new Image(0, 0), bytes, ImageFormat.BMP);
 		ImageAssertions.hasDimensions(result, 4, 4);
 		ImageAssertions.pixelEquals(result, 0, 1, 0xFF000000);
 		ImageAssertions.pixelEquals(result, 1, 1, 0xFFFFFFFF);
+		#end
 	}
 
 	@:visionTestId("vision.tools.ImageTools.exportToBytes#default")
@@ -184,14 +202,16 @@ class ImageToolsTest extends utest.Test {
 	@:visionLifecycle("active")
 	function test_exportToBytes__default() {
 		var image = labeledImage();
-		CollectionAssertions.bytes(image.underlying.toArray(), ImageTools.exportToBytes(image, ImageFormat.VISION));
+		ImageAssertions.imagesEqual(image, ImageTools.loadFromBytes(null, ImageTools.exportToBytes(image, ImageFormat.VISION), ImageFormat.VISION));
 	}
 
 	@:visionTestId("vision.tools.ImageTools.exportToBytes#tiny")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_exportToBytes__tiny() {
-		#if (python || cs)
+		#if (!format && !js)
+		ExceptionAssertions.throwsType(() -> ImageTools.exportToBytes(labeledImage(), ImageFormat.PNG), LibraryRequired);
+		#elseif (python || cs)
 		Assert.pass();
 		#else
 		var result = ImageTools.exportToBytes(Factories.gradientImage(3, 3), ImageFormat.PNG);
@@ -203,38 +223,12 @@ class ImageToolsTest extends utest.Test {
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
 	function test_exportToBytes__checkerboard() {
+		#if (!format && !js)
+		ExceptionAssertions.throwsType(() -> ImageTools.exportToBytes(labeledImage(), ImageFormat.BMP), LibraryRequired);
+		#else
 		var result = ImageTools.exportToBytes(Factories.checkerboardImage(4, 4, 1), ImageFormat.BMP);
 		CollectionAssertions.bytes([66, 77], result.getBytes(0, 2));
-	}
-
-	@:visionTestId("vision.tools.ImageTools.addToScreen#default")
-	@:visionMaturity("semantic")
-	@:visionLifecycle("active")
-	function test_addToScreen__default() {
-		var image = Factories.gradientImage(3, 3);
-		var result = ImageTools.addToScreen(image, 1, 1, null);
-		Assert.equals(cast image, cast result);
-		ImageAssertions.hasDimensions(result, 3, 3);
-	}
-
-	@:visionTestId("vision.tools.ImageTools.addToScreen#tiny")
-	@:visionMaturity("semantic")
-	@:visionLifecycle("active")
-	function test_addToScreen__tiny() {
-		var image = Factories.checkerboardImage(2, 2, 1);
-		var result = ImageTools.addToScreen(image, 2, 3, null);
-		Assert.equals(cast image, cast result);
-		ImageAssertions.pixelEquals(result, 1, 1, 0xFFFFFFFF);
-	}
-
-	@:visionTestId("vision.tools.ImageTools.addToScreen#checkerboard")
-	@:visionMaturity("semantic")
-	@:visionLifecycle("active")
-	function test_addToScreen__checkerboard() {
-		var image = labeledImage();
-		var result = ImageTools.addToScreen(image, 0, 0, {xUnits: "px", yUnits: "px", zIndex: "5"});
-		Assert.equals(cast image, cast result);
-		ImageAssertions.pixelEquals(result, 2, 0, 0xFF000033);
+		#end
 	}
 
 	@:visionTestId("vision.tools.ImageTools.getNeighborsOfPixel#default")
@@ -324,10 +318,72 @@ class ImageToolsTest extends utest.Test {
 		], neighborValues(ImageTools.getNeighborsOfPixelIter(Factories.checkerboardImage(4, 4, 1), 1, 1, 3)));
 	}
 
-	@:visionTestId("vision.tools.ImageTools.grayscalePixel#default")
+	@:visionTestId("vision.tools.ImageTools.forEachPixel#default")
 	@:visionMaturity("semantic")
 	@:visionLifecycle("active")
-	function test_grayscalePixel__default() {
-		ColorAssertions.equalsColor(0x80282828, ImageTools.grayscalePixel(0x803C2418));
+	function test_forEachPixel__default() {
+		var visited:Array<{x:Int, y:Int, color:Color}> = [];
+		ManualFixtures.coordinateImage(2, 2).forEachPixel((x, y, color) -> visited.push({x: x, y: y, color: color}));
+		var expected = [
+			{x: 0, y: 0},
+			{x: 0, y: 1},
+			{x: 1, y: 0},
+			{x: 1, y: 1}
+		];
+		Assert.equals(expected.length, visited.length);
+		for (index in 0...expected.length) {
+			Assert.equals(expected[index].x, visited[index].x);
+			Assert.equals(expected[index].y, visited[index].y);
+			ImageAssertions.colorEquals(ManualFixtures.coordinateColor(expected[index].x, expected[index].y), visited[index].color);
+		}
+	}
+
+	@:visionTestId("vision.tools.ImageTools.forEachPixelInView#default")
+	@:visionMaturity("semantic")
+	@:visionLifecycle("active")
+	function test_forEachPixelInView__default() {
+		var instance = ManualFixtures.coordinateImage(4, 4);
+		instance.setView(ManualFixtures.rectangleView(1, 1, 2, 1));
+		var visited = [];
+		instance.forEachPixelInView((x, y, color) -> visited.push('$x,$y'));
+		CollectionAssertions.values(['1,1', '2,1'], visited);
+	}
+
+	@:visionTestId("vision.tools.ImageTools.iterator#default")
+	@:visionMaturity("semantic")
+	@:visionLifecycle("active")
+	function test_iterator__default() {
+		var count = 0;
+		for (_ in ManualFixtures.coordinateImage(3, 2).iterator()) {
+			count++;
+		}
+		Assert.equals(6, count);
+	}
+
+	@:visionTestId("vision.tools.ImageTools.center#default")
+	@:visionMaturity("semantic")
+	@:visionLifecycle("active")
+	function test_center__default() {
+		var center = ManualFixtures.coordinateImage(4, 3).center();
+		ApproxAssertions.equalsFloat(2, center.x);
+		ApproxAssertions.equalsFloat(1.5, center.y);
+	}
+
+	@:visionTestId("vision.tools.ImageTools.pixelToRelative#default")
+	@:visionMaturity("semantic")
+	@:visionLifecycle("active")
+	function test_pixelToRelative__default() {
+		var result = ManualFixtures.coordinateImage(4, 4).pixelToRelative(new Point2D(2, 1));
+		ApproxAssertions.equalsFloat(0.5, result.x);
+		ApproxAssertions.equalsFloat(0.25, result.y);
+	}
+
+	@:visionTestId("vision.tools.ImageTools.relativeToPixel#default")
+	@:visionMaturity("semantic")
+	@:visionLifecycle("active")
+	function test_relativeToPixel__default() {
+		var result = ManualFixtures.coordinateImage(4, 4).relativeToPixel(new Point2D(0.5, 0.25));
+		ApproxAssertions.equalsFloat(2, result.x);
+		ApproxAssertions.equalsFloat(1, result.y);
 	}
 }

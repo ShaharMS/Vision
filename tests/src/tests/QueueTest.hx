@@ -4,10 +4,16 @@ import tests.support.CollectionAssertions;
 import utest.Assert;
 import vision.ds.Queue;
 
+/**
+	Queue traversal, membership and first-in, first-out behavior.
+**/
 @:access(vision.ds.Queue)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class QueueTest extends utest.Test {
+	/**
+		Populates the queue in a fixed order to make removal and iteration observable.
+	**/
 	function createQueue():Queue<Int> {
 		var queue = new Queue<Int>();
 		queue.enqueue(1);

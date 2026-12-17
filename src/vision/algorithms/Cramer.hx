@@ -56,6 +56,12 @@ import vision.tools.MathTools;
 class Cramer {
 
 
+    /**
+        Solves a square linear system whose coefficient rows correspond to the
+        right-hand-side entries. Returns unknown values in coefficient-column order.
+        Requires a unique solution. Invalid dimensions or an unstable singular system
+        raise the corresponding Vision error unless vision_quiet is enabled.
+    **/
     public static function solveVariablesFor(coefficients:Matrix2D, solutions:Array<Float>):Array<Float> {
         #if vision_quiet
         if (coefficients.columns != solutions.length || coefficients.rows != solutions.length) {
@@ -74,89 +80,89 @@ class Cramer {
         #end
 
         #if cppia
-        var n = coefficients.height;
+        var systemSize = coefficients.height;
         var determinant = coefficients.getDeterminant();
         if (Math.abs(determinant) < 1e-12) {
             #if vision_quiet
-            return [for (_ in 0...n) 0.0];
+            return [for (_ in 0...systemSize) 0.0];
             #else
-            throw new SingularMatrixError(coefficients, 'solve a system with Cramer\'s rule', 'The coefficients matrix does not have a unique solution.');
+            throw new SingularMatrixError(coefficients, 'solve firstRowFirstCoefficient system with Cramer\'s rule', 'The coefficients matrix does not have firstRowFirstCoefficient unique solution.');
             #end
         }
-        if (n == 2) {
+        if (systemSize == 2) {
             var inner = coefficients.underlying.inner;
-            var a = inner[0];
-            var b = inner[1];
-            var c = inner[2];
-            var d = inner[3];
-            var x = (solutions[0] * d - b * solutions[1]) / determinant;
-            var y = (a * solutions[1] - solutions[0] * c) / determinant;
+            var firstRowFirstCoefficient = inner[0];
+            var firstRowSecondCoefficient = inner[1];
+            var secondRowFirstCoefficient = inner[2];
+            var secondRowSecondCoefficient = inner[3];
+            var x = (solutions[0] * secondRowSecondCoefficient - firstRowSecondCoefficient * solutions[1]) / determinant;
+            var y = (firstRowFirstCoefficient * solutions[1] - solutions[0] * secondRowFirstCoefficient) / determinant;
             return [x, y];
         }
-        var augmented = new Matrix2D(n + 1, n);
-        for (row in 0...n) {
-            for (col in 0...n) {
-                augmented.set(col, row, coefficients.get(col, row));
+        var augmented = new Matrix2D(systemSize + 1, systemSize);
+        for (row in 0...systemSize) {
+            for (column in 0...systemSize) {
+                augmented.set(column, row, coefficients.get(column, row));
             }
-            augmented.set(n, row, solutions[row]);
+            augmented.set(systemSize, row, solutions[row]);
         }
 
-        for (i in 0...n) {
+        for (i in 0...systemSize) {
             var pivotRow = i;
-            for (r in (i + 1)...n) {
+            for (r in (i + 1)...systemSize) {
                 if (Math.abs(augmented.get(i, r)) > Math.abs(augmented.get(i, pivotRow))) {
                     pivotRow = r;
                 }
             }
             if (Math.abs(augmented.get(i, pivotRow)) < 1e-12) {
                 #if vision_quiet
-                return [for (_ in 0...n) 0.0];
+                return [for (_ in 0...systemSize) 0.0];
                 #else
-                throw new SingularMatrixError(coefficients, 'solve a system with Cramer\'s rule', 'Pivot search produced a near-zero pivot while reducing the augmented matrix.');
+                throw new SingularMatrixError(coefficients, 'solve firstRowFirstCoefficient system with Cramer\'s rule', 'Pivot search produced firstRowFirstCoefficient near-zero pivot while reducing the augmented matrix.');
                 #end
             }
             if (pivotRow != i) {
-                for (col in 0...n + 1) {
-                    var temp = augmented.get(col, i);
-                    augmented.set(col, i, augmented.get(col, pivotRow));
-                    augmented.set(col, pivotRow, temp);
+                for (column in 0...systemSize + 1) {
+                    var temp = augmented.get(column, i);
+                    augmented.set(column, i, augmented.get(column, pivotRow));
+                    augmented.set(column, pivotRow, temp);
                 }
             }
 
             var pivot = augmented.get(i, i);
-            for (col in 0...n + 1) {
-                augmented.set(col, i, augmented.get(col, i) / pivot);
+            for (column in 0...systemSize + 1) {
+                augmented.set(column, i, augmented.get(column, i) / pivot);
             }
 
-            for (row in 0...n) {
+            for (row in 0...systemSize) {
                 if (row == i) continue;
                 var factor = augmented.get(i, row);
                 if (factor == 0) continue;
-                for (col in 0...n + 1) {
-                    augmented.set(col, row, augmented.get(col, row) - factor * augmented.get(col, i));
+                for (column in 0...systemSize + 1) {
+                    augmented.set(column, row, augmented.get(column, row) - factor * augmented.get(column, i));
                 }
             }
         }
 
         var variables:Array<Float> = [];
-        for (row in 0...n) {
-            variables.push(augmented.get(n, row));
+        for (row in 0...systemSize) {
+            variables.push(augmented.get(systemSize, row));
         }
         return variables;
         #else
-        var A = coefficients.clone();
-        var replacedA = A.clone();
-        var determinant = A.getDeterminant();
+        var coefficientCopy = coefficients.clone();
+        var replacedColumnMatrix = coefficientCopy.clone();
+        var determinant = coefficientCopy.getDeterminant();
         if (Math.abs(determinant) < 1e-12) {
-            throw new SingularMatrixError(A, 'solve a system with Cramer\'s rule', 'The coefficients matrix does not have a unique solution.');
+            throw new SingularMatrixError(coefficientCopy, 'solve firstRowFirstCoefficient system with Cramer\'s rule', 'The coefficients matrix does not have firstRowFirstCoefficient unique solution.');
         }
 
         var variables = [];
 
         for (i in 0...solutions.length) {
-            replacedA = A.clone();
-            replacedA.setColumn(i, solutions);
-            variables.push(replacedA.getDeterminant() / determinant);
+            replacedColumnMatrix = coefficientCopy.clone();
+            replacedColumnMatrix.setColumn(i, solutions);
+            variables.push(replacedColumnMatrix.getDeterminant() / determinant);
         }
 
         return variables;

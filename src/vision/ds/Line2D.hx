@@ -3,7 +3,10 @@ package vision.ds;
 import vision.tools.MathTools;
 
 /**
-	Represents a 2-dimensional line, by `start` & `end` point
+	A finite line segment between two points. Length is the Euclidean
+	distance between the endpoints, and the midpoint averages their coordinates.
+	Slope and angles are cached. Assigning endpoint properties invokes their setters,
+	while changing a coordinate on an endpoint object bypasses those setters.
 **/
 class Line2D {
 
@@ -43,7 +46,7 @@ class Line2D {
 	public var middle(get, set):Point2D;
 
 	/**
-		Constructs a new `Line2D` from two `Point2D`s
+		Copies both supplied endpoint coordinates and initializes slope and angles from their direction.
 	**/
 	public inline function new(start:Point2D, end:Point2D) {
 		this.start.x = start.x;
@@ -55,29 +58,22 @@ class Line2D {
 		degrees = MathTools.radiansToDegrees(radians);
 	}
 
+	/**
+		Computes Euclidean length from the current endpoint coordinates.
+	**/
 	inline function get_length():Float {
 		return Math.sqrt(Math.pow(this.end.x - this.start.x, 2) + Math.pow(this.end.y - this.start.y, 2));
 	}
 
 	/**
-		Gets the intersection point between `this` and `line`.
-
-		If `this` and `line` don't intersect, `null` is returned.
-
-		@param line The second line to intersect with.
-		@return A `Point2D` instance, `null` if `this` and `line` don't intersect.
+		Returns the intersection lying on both finite segments, with coordinates truncated toward zero. Parallel, collinear and degenerate segments return null.
 	**/
 	public function intersect(line:Line2D):Point2D {
 		return MathTools.intersectionBetweenLine2Ds(this, line);		
 	}
 
 	/**
-		Gets the distance between `this` and `line`.
-
-		If `this` and `line` intersect, `0` is returned.
-
-		@param line The second line to calculate the distance to.
-		@return A `Float` representing the distance. `0` if `this` and `line` intersect.
+		Returns zero for intersecting segments, otherwise the minimum absolute distance from an endpoint of either segment to the supporting line of the other.
 	**/
 	public function distanceTo(line:Line2D):Float {
 		return MathTools.distanceBetweenLines2D(this, line);
@@ -92,9 +88,7 @@ class Line2D {
 	}
 
 	/**
-		Takes an instance of `Ray2D`, and returns a new `Line2D` with the same direction.
-
-		The `start` & `end` point may not be consistent. Set them manually if you need to.
+		Creates a segment starting at the ray reference point. Steps one unit along the ray direction and truncates the resulting endpoint coordinates toward zero.
 	**/
 	public static inline function fromRay2D(ray:Ray2D):Line2D {
 		var x:Float = ray.point.x;
@@ -125,19 +119,25 @@ class Line2D {
 		return end = value;
 	}
 
+	/**
+		Returns a new point averaging the endpoint coordinates.
+	**/
 	inline function get_middle():Point2D {
 		return {x: (start.x + end.x) / 2, y: (start.y + end.y) / 2};
 	}
 
+	/**
+		Translates both endpoints by the displacement from the current midpoint to the requested midpoint.
+	**/
 	inline function set_middle(value:Point2D):Point2D {
 		final previousMiddle = get_middle();
-		final diffX = value.x - previousMiddle.x;
-		final diffY = value.y - previousMiddle.y;
+		final horizontalOffset = value.x - previousMiddle.x;
+		final verticalOffset = value.y - previousMiddle.y;
 
-		start.y += diffY;
-		end.y += diffY;
-		start.x += diffX;
-		end.x += diffX;
+		start.y += verticalOffset;
+		end.y += verticalOffset;
+		start.x += horizontalOffset;
+		end.x += horizontalOffset;
 
 		return get_middle();
 	}

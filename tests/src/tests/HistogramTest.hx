@@ -3,10 +3,16 @@ package tests;
 import utest.Assert;
 import vision.ds.Histogram;
 
+/**
+	Bin mutation, sample counts and median selection.
+**/
 @:access(vision.ds.Histogram)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class HistogramTest extends utest.Test {
+	/**
+		Creates the populated histogram used by the count and median tests.
+	**/
 	function createHistogram():Histogram {
 		var histogram = new Histogram();
 		histogram.increment(1);
@@ -15,6 +21,9 @@ class HistogramTest extends utest.Test {
 		return histogram;
 	}
 
+	/**
+		Creates a histogram with gaps between occupied bins.
+	**/
 	function createSparseHistogram():Histogram {
 		var histogram = new Histogram();
 		histogram.increment(1);

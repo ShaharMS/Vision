@@ -9,7 +9,7 @@ enum abstract ImageResizeAlgorithm(Int) from Int to Int {
 	**/
 	var NearestNeighbor;
 	/**
-	    Bilinear Interpolation. The most reliable method for general resizing purposes. Yields the "least lossless" result.
+	    Bilinear interpolation blends the four nearest source pixels by distance on each axis. It smooths transitions but can soften fine details.
 	**/
 	var BilinearInterpolation;
 	/**

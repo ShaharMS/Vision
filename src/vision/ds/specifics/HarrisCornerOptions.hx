@@ -1,5 +1,8 @@
 package vision.ds.specifics;
 
+/**
+	Combines Harris response settings with filters that rank candidate corners, remove nearby duplicates, and exclude image borders.
+**/
 @:structInit
 class HarrisCornerOptions extends HarrisResponseOptions {
 	/** Keeps points whose score is at least this share of the strongest corner score. **/
@@ -11,6 +14,9 @@ class HarrisCornerOptions extends HarrisResponseOptions {
 	/** Ignores points this close to the image border. **/
 	public var borderMargin:Int = 1;
 
+	/**
+		Creates an options object with the defaults listed on its fields.
+	**/
 	public function new() {
 		super();
 	}

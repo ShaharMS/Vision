@@ -1,26 +1,13 @@
 package vision.exceptions;
 
-#if (js && !nodejs)
-import js.Syntax;
-
 /**
-	A type of error, thrown by components of the `Vision` library
+	Base exception for Vision operation failures.
 **/
-class VisionException {
+class VisionException extends VisionError {
+	/**
+		Passes the category and detail through to VisionError.
+	**/
 	public function new(message:String, type:String) {
-		Syntax.code("throw \"Exception - \" + {0} + \":\\n\\n\\t\" + {1} + \"\\n\"", type, message);
+		super(message, type);
 	}
 }
-
-#else
-import haxe.Exception;
-
-/**
-	A type of error, thrown by components of the `Vision` library
-**/
-class VisionException extends Exception {
-	public function new(message:String, type:String) {
-		super('$type: $message');
-	}
-}
-#end

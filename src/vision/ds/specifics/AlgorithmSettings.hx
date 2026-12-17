@@ -1,5 +1,8 @@
 package vision.ds.specifics;
 
+/**
+	Presets for trading search effort against output quality in algorithms that expose such a choice.
+**/
 enum AlgorithmSettings {
 	/**Lowest quality, best performance**/
 	VeryLow_VeryFast;

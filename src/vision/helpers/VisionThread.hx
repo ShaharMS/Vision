@@ -3,6 +3,9 @@ package vision.helpers;
 import vision.exceptions.MultithreadFailure;
 import haxe.Exception;
 
+/**
+	Runs a job and records completion for callback delivery. Threaded targets start a system thread. JavaScript invokes the job inside a Promise executor, and other targets call it directly.
+**/
 class VisionThread {
 	static var COUNT:Int = 0;
 
@@ -42,15 +45,21 @@ class VisionThread {
 	 */
 	public final count:Int;
 
+	/**
+		Stores the job, assigns a diagnostic ID, and initializes completion and failure handlers.
+	**/
 	public function new(job:Void->Void) {
 		this.job = job;
 		count = COUNT++;
-		onFailed = (d:Exception) -> {
-			throw new MultithreadFailure(count, d);
+		onFailed = (error:Exception) -> {
+			throw new MultithreadFailure(count, error);
 		};
 		onDone = () -> {};
 	}
 
+	/**
+		Runs the assigned job according to the target. Records its outcome before notifying the corresponding callback.
+	**/
 	public function start() {
 		#if js
 		underlying = new js.lib.Promise((resolve, reject) -> {
@@ -89,17 +98,26 @@ class VisionThread {
 		#end
 	}
 
-	function onFailedWrapper(d) {
+	/**
+		Marks the job failed before forwarding the error to the failure callback.
+	**/
+	function onFailedWrapper(error) {
 		jobDone = false;
-		onFailed(d);
+		onFailed(error);
 	}
 
+	/**
+		Creates and starts a job runner, then returns it.
+	**/
 	public static function create(job:Void->Void):VisionThread {
-		var t = new VisionThread(job);
-		t.start();
-		return t;
+		var runner = new VisionThread(job);
+		runner.start();
+		return runner;
 	}
 
+	/**
+		Installs the failure handler. With event relaunch enabled and a recorded outcome, calls the supplied handler immediately with null.
+	**/
 	function set_onFailed(value:Exception->Void):Exception->Void {
 		if (relaunchEvents && jobDone != null)
 			value(null);
@@ -107,6 +125,9 @@ class VisionThread {
 		return onFailed = value;
 	}
 
+	/**
+		Installs the completion handler. With event relaunch enabled and a recorded outcome, calls the supplied handler immediately.
+	**/
 	function set_onDone(value:() -> Void):() -> Void {
 		if (relaunchEvents && jobDone != null)
 			value();

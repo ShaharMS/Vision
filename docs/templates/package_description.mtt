@@ -1,0 +1,25 @@
+::if full == ""::
+<h1>Vision <small>::api.getValue("version")::</small></h1>
+<p>Image processing and computer vision for Haxe. Start with <a href="vision/ds/Image.html">Image</a>, <a href="vision/Vision.html">Vision</a> or <a href="vision/ds/Image.html#accelerate">image batches</a>.</p>
+<h2>Filters</h2>
+<div class="row-fluid">
+	<div class="span4"><a href="vision/Vision.html#crt"><img src="vision/examples/crt.png" alt="Crossed scanlines"/><br/>Vision.crt</a></div>
+	<div class="span4"><a href="vision/Vision.html#grain"><img src="vision/examples/grain.png" alt="Monochrome film grain"/><br/>Vision.grain</a></div>
+	<div class="span4"><a href="vision/Vision.html#grade"><img src="vision/examples/grade.png" alt="Lifted blacks and muted colors"/><br/>Vision.grade</a></div>
+</div>
+<h2>Image batches</h2>
+<p>Apply a faded print look and add grain in a single batch. The default commit returns a new image.</p>
+<pre><code class="language-haxe">final print = photo.accelerate()&#10;    .grade({curve: [{x: 0.0, y: 0.09}, {x: 1.0, y: 0.95}], saturation: 0.75})&#10;    .grain({amount: 0.08, size: 2, seed: 17})&#10;    .commit();</code></pre>
+<p>These filters run on WebGPU for rectangular selections when available. Other backends execute the batch on the CPU. See the <a href="vision/ds/specifics/AccelerationBackend.html">batch API</a> for command signatures.</p>
+<p>Execution details by backend</p>
+<ul>
+	<li><a href="vision/native/browser/WebGpuAccelerationBackend.html">Browser · WebGPU</a> and <a href="vision/native/browser/WebGLAccelerationBackend.html">WebGL fallback</a></li>
+	<li><a href="vision/native/linux/VulkanAccelerationBackend.html">Linux · Vulkan</a></li>
+	<li><a href="vision/native/apple/MetalAccelerationBackend.html">macOS · Metal</a></li>
+	<li><a href="vision/native/windows/D3D11AccelerationBackend.html">Windows · Direct3D 11</a></li>
+	<li><a href="vision/native/portable/CpuAccelerationBackend.html">Portable CPU</a></li>
+</ul>
+<h2>Packages</h2>
+::else::
+<h1>::api.currentPageName::</h1>
+::end::

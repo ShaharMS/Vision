@@ -3,10 +3,16 @@ package tests;
 import utest.Assert;
 import vision.ds.QueueCell;
 
+/**
+	Queue cell value and neighboring links.
+**/
 @:access(vision.ds.QueueCell)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class QueueCellTest extends utest.Test {
+	/**
+		Creates the linked cell inspected by the cell tests.
+	**/
 	function createCell():QueueCell<Int> {
 		return new QueueCell<Int>(1, new QueueCell<Int>(2, null, null), new QueueCell<Int>(0, null, null));
 	}

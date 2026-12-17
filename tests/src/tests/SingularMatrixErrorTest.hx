@@ -4,6 +4,9 @@ import tests.support.ExceptionAssertions;
 import vision.ds.Matrix2D;
 import vision.exceptions.SingularMatrixError;
 
+/**
+	Operation, matrix dimensions and detail in a singularity diagnostic.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class SingularMatrixErrorTest extends utest.Test {

@@ -2,7 +2,7 @@ package vision.algorithms;
 
 import vision.ds.Image;
 import vision.ds.Color;
-import vision.exceptions.VisionException;
+import vision.exceptions.InvalidCarveSize;
 
 /**
 	Content-aware shrinking using Avidan and Shamir's minimum-energy seams (2007).
@@ -11,10 +11,15 @@ import vision.exceptions.VisionException;
 	Horizontal removal uses the same algorithm on a transposed image.
 **/
 class SeamCarving {
-	/** Returns a new image; removes vertical seams before horizontal seams. **/
+	/**
+		Returns a new image reduced to the requested width and height. Removes
+		vertical seams first. Then transposes the intermediate image to remove horizontal
+		seams with the same routine. Requested dimensions must be positive and cannot
+		exceed the source dimensions.
+	**/
 	public static function compute(image:Image, width:Int, height:Int):Image {
 		if (width < 1 || height < 1 || width > image.width || height > image.height) {
-			throw new VisionException("Carve dimensions must be positive and no larger than the source.", "Invalid Carve Size");
+			throw new InvalidCarveSize();
 		}
 		var result = image.clone();
 		while (result.width > width) result = removeVertical(result);
@@ -26,6 +31,9 @@ class SeamCarving {
 		return result;
 	}
 
+	/**
+		Swaps the pixel axes so the vertical seam solver can also remove horizontal seams.
+	**/
 	static function transpose(image:Image):Image {
 		var result = new Image(image.height, image.width);
 		for (y in 0...image.height) for (x in 0...image.width) result.setPixel(y, x, image.getPixel(x, y));
@@ -34,47 +42,56 @@ class SeamCarving {
 
 	// RGB L1 central differences, clamped at the image borders. Alpha is preserved
 	// verbatim when copying survivors but does not influence seam energy.
+	/**
+		Measures RGB contrast as the sum of absolute channel differences. Alpha is copied with surviving pixels and does not affect energy.
+	**/
 	static inline function difference(a:Color, b:Color):Float {
 		return Math.abs(a.red - b.red) + Math.abs(a.green - b.green) + Math.abs(a.blue - b.blue);
 	}
 
+	/**
+		Removes one low-energy path from top to bottom. Each pixel stores the
+		cheapest accumulated predecessorCost through one of its three predecessors. After finding
+		the least costly endpoint, follow predecessor columns back to the top and
+		copy each row while skipping its seam pixel. Ties favor the leftmost path.
+	**/
 	static function removeVertical(image:Image):Image {
 		var width = image.width;
 		var height = image.height;
-		var parents = new Array<Int>();
-		var previous = new Array<Float>();
+		var predecessorColumns = new Array<Int>();
+		var previousRowCosts = new Array<Float>();
 		for (y in 0...height) {
-			var current = new Array<Float>();
+			var currentRowCosts = new Array<Float>();
 			for (x in 0...width) {
 				var energy = difference(image.getPixel(x > 0 ? x - 1 : x, y), image.getPixel(x + 1 < width ? x + 1 : x, y))
 					+ difference(image.getPixel(x, y > 0 ? y - 1 : y), image.getPixel(x, y + 1 < height ? y + 1 : y));
-				var parent = x;
-				var cost = 0.;
+				var predecessorColumn = x;
+				var predecessorCost = 0.;
 				if (y > 0) {
 					// Equal costs select the leftmost predecessor and endpoint.
-					parent = x > 0 ? x - 1 : x;
-					cost = previous[parent];
-					var end = x + 1 < width ? x + 1 : x;
-					for (candidate in (parent + 1)...(end + 1)) {
-						if (previous[candidate] < cost) {
-							parent = candidate;
-							cost = previous[candidate];
+					predecessorColumn = x > 0 ? x - 1 : x;
+					predecessorCost = previousRowCosts[predecessorColumn];
+					var lastCandidateColumn = x + 1 < width ? x + 1 : x;
+					for (candidate in (predecessorColumn + 1)...(lastCandidateColumn + 1)) {
+						if (previousRowCosts[candidate] < predecessorCost) {
+							predecessorColumn = candidate;
+							predecessorCost = previousRowCosts[candidate];
 						}
 					}
 				}
-				parents.push(parent);
-				current.push(energy + cost);
+				predecessorColumns.push(predecessorColumn);
+				currentRowCosts.push(energy + predecessorCost);
 			}
-			previous = current;
+			previousRowCosts = currentRowCosts;
 		}
 		var seam = new Array<Int>();
 		var endpoint = 0;
-		for (x in 1...width) if (previous[x] < previous[endpoint]) endpoint = x;
+		for (x in 1...width) if (previousRowCosts[x] < previousRowCosts[endpoint]) endpoint = x;
 		var row = height;
 		while (row > 0) {
 			row--;
 			seam[row] = endpoint;
-			endpoint = parents[row * width + endpoint];
+			endpoint = predecessorColumns[row * width + endpoint];
 		}
 		var result = new Image(width - 1, height);
 		for (y in 0...height) for (x in 0...(width - 1)) {

@@ -4,6 +4,9 @@ import utest.Assertation;
 import utest.Runner;
 import utest.TestResult;
 
+/**
+	Formats test progress and results for terminals and browser test pages.
+**/
 class PrettyReporter {
 	static inline var RED = "\033[31m";
 	static inline var GREEN = "\033[32m";
@@ -22,19 +25,25 @@ class PrettyReporter {
 	static inline var BOLD = "\033[1m";
 	static inline var ITALIC = "\033[3m";
 
-	var testNum:Int = 0;
+	var testNumber:Int = 0;
 	var mySuccesses:Int = 0;
 	var myFailures:Int = 0;
 	var myErrors:Int = 0;
 	var mySkipped:Int = 0;
 	var startTime:Float = 0;
 
+	/**
+		Subscribes to the supplied runner’s start, progress and completion events.
+	**/
 	public function new(runner:Runner) {
 		runner.onStart.add(startTests);
 		runner.onProgress.add(progress);
 		runner.onComplete.add(complete);
 	}
 
+	/**
+		Sends assertion status line to the current target’s console or trace output.
+	**/
 	function log(message:String) {
 		#if sys
 		Sys.println(message);
@@ -45,6 +54,9 @@ class PrettyReporter {
 		#end
 	}
 
+	/**
+		Records the start time and prints the test banner.
+	**/
 	function startTests(runner:Runner) {
 		startTime = haxe.Timer.stamp();
 		log(CYAN + BOLD + "================================================================" + RESET);
@@ -52,9 +64,14 @@ class PrettyReporter {
 		log(CYAN + BOLD + "================================================================" + RESET + "\n");
 	}
 
+	/**
+		Reports the result through the target’s process exit code or the browser document status.
+	**/
 	function exit(exitCode:Int) {
 		#if nodejs
 		js.Node.process.exitCode = exitCode;
+		#elseif vision_browser_tests
+		js.Browser.document.body.setAttribute("data-result", exitCode == 0 ? "pass" : "fail");
 		#elseif sys
 		Sys.exit(exitCode);
 		#else
@@ -62,24 +79,27 @@ class PrettyReporter {
 		#end
 	}
 
-	function progress(e:{result:TestResult, done:Int, totals:Int}) {
-		testNum++;
-		var result = e.result;
+	/**
+		Classifies the next test result, records its assertions and prints the status, name, and any failure detail.
+	**/
+	function progress(progressEvent:{result:TestResult, done:Int, totals:Int}) {
+		testNumber++;
+		var result = progressEvent.result;
 		var success = true;
 		var isSkipped = false;
-		var failureMsg = "";
+		var failureMessage = "";
 
-		for (a in result.assertations) {
-			switch (a) {
+		for (assertion in result.assertations) {
+			switch (assertion) {
 				case Success(_):
-				case Failure(msg, _):
+				case Failure(message, _):
 					success = false;
-					failureMsg = msg;
-				case Error(ex, _):
+					failureMessage = message;
+				case Error(error, _):
 					success = false;
-					failureMsg = Std.string(ex);
+					failureMessage = Std.string(error);
 					myErrors++;
-				case Warning(msg):
+				case Warning(message):
 					isSkipped = true;
 					mySkipped++;
 				case Ignore(reason):
@@ -87,7 +107,7 @@ class PrettyReporter {
 					mySkipped++;
 				default:
 					success = false;
-					failureMsg = "Unknown error";
+					failureMessage = "Unknown error";
 			}
 		}
 
@@ -96,21 +116,24 @@ class PrettyReporter {
 
 		var statusColor = success ? GREEN : (isSkipped ? LIGHT_BLUE : RED);
 		var statusText = success ? "Success" : (isSkipped ? "Skipped" : "Failure");
-		var statusEmoji = success ? "[PASS]" : (isSkipped ? "[SKIP]" : "[FAIL]");
+		var statusLabel = success ? "[PASS]" : (isSkipped ? "[SKIP]" : "[FAIL]");
 		var now = Date.now();
-		var timeStr = StringTools.lpad(Std.string(now.getHours()), "0", 2) + ":"
+		var formattedTime = StringTools.lpad(Std.string(now.getHours()), "0", 2) + ":"
 			+ StringTools.lpad(Std.string(now.getMinutes()), "0", 2) + ":"
 			+ StringTools.lpad(Std.string(now.getSeconds()), "0", 2);
 
-		log(CYAN + BOLD + " Unit Test " + Std.string(testNum) + ":" + RESET + " " + BOLD + ITALIC + statusColor + result.cls + "." + result.method + RESET);
-		log("    " + GRAY + "[" + timeStr + "]" + RESET);
-		log("    " + statusEmoji + " " + RESET + BOLD + WHITE + "Result: " + ITALIC + statusColor + statusText + RESET);
+		log(CYAN + BOLD + " Unit Test " + Std.string(testNumber) + ":" + RESET + " " + BOLD + ITALIC + statusColor + result.cls + "." + result.method + RESET);
+		log("    " + GRAY + "[" + formattedTime + "]" + RESET);
+		log("    " + statusLabel + " " + RESET + BOLD + WHITE + "Result: " + ITALIC + statusColor + statusText + RESET);
 
 		if (!success && !isSkipped) {
-			log("        " + RESET + BOLD + WHITE + "Message:" + RESET + " " + ITALIC + RED + failureMsg + RESET);
+			log("        " + RESET + BOLD + WHITE + "Message:" + RESET + " " + ITALIC + RED + failureMessage + RESET);
 		}
 	}
 
+	/**
+		Prints accumulated totals and elapsed time, then reports failure if any errors or failed tests occurred.
+	**/
 	function complete(runner:Runner) {
 		var elapsed = haxe.Timer.stamp() - startTime;
 		log("\n");
@@ -133,10 +156,13 @@ class PrettyReporter {
 		}
 
 		log(getTestStatusBar(mySuccesses, myFailures, mySkipped, myErrors));
-		log("\n" + CYAN + BOLD + "Total: " + Std.string(total) + " tests in " + Std.string(testNum) + " test methods (" + Std.string(Std.int(elapsed * 100) / 100) + "s)" + RESET);
+		log("\n" + CYAN + BOLD + "Total: " + Std.string(total) + " tests in " + Std.string(testNumber) + " test methods (" + Std.string(Std.int(elapsed * 100) / 100) + "s)" + RESET);
 		exit((myFailures == 0 && myErrors == 0) ? 0 : 1);
 	}
 
+	/**
+		Builds an ANSI-colored bar using the proportions of passed, failed, skipped, and errored results.
+	**/
 	function getTestStatusBar(successes:Int, failures:Int, skipped:Int, errors:Int):String {
 		var consoleWidth = 62;
 		var total = successes + failures + skipped + errors;

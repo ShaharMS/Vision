@@ -3,6 +3,9 @@ package tests;
 import tests.support.ExceptionAssertions;
 import vision.exceptions.VisionException;
 
+/**
+	Shared category and message formatting for Vision exceptions.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class VisionExceptionTest extends utest.Test {

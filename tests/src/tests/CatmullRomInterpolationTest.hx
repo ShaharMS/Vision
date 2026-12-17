@@ -7,6 +7,9 @@ import vision.algorithms.CatmullRomInterpolation;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Catmull–Rom resampling across general, tiny and checkerboard fixtures.
+**/
 @:access(vision.algorithms.CatmullRomInterpolation)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

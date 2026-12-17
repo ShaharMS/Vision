@@ -21,15 +21,20 @@ enum abstract ImageFormat(Int) {
     var JPEG;
 
     /**
-        Raw `vision.ds.Image` bytes
+        Vision image record with a header followed by packed ARGB pixels.
     **/
     var VISION;
 
+    /** WebP image encoding. **/
+    var WEBP;
+
+    /** Matches a format name case-insensitively. An unrecognized name selects VISION. **/
     @:from public static function fromString(type:String):ImageFormat {
         return switch type.toLowerCase() {
             case "png": PNG;
             case "bmp": BMP;
             case "jpeg" | "jpg": JPEG;
+            case "webp": WEBP;
             default: VISION;
         }
     }

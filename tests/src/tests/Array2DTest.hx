@@ -5,10 +5,16 @@ import utest.Assert;
 import vision.ds.Array2D;
 import vision.ds.IntPoint2D;
 
+/**
+	Row-major storage, sizing, element access and conversion to nested arrays.
+**/
 @:access(vision.ds.Array2D)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class Array2DTest extends utest.Test {
+	/**
+		Creates a small array filled with sequential values for row-major indexing checks.
+	**/
 	function createSequentialArray():Array2D<Int> {
 		var instance = new Array2D<Int>(2, 2, 0);
 		instance.set(0, 0, 1);

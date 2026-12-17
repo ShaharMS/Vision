@@ -1,0 +1,10 @@
+<nav class="nav">
+	<div class="navbar">
+		<div class="navbar-inner">
+			<div class="container">
+				<a class="brand" href="::api.config.rootPath::index.html">Vision API</a>
+				<button type="button" class="btn pull-right" id="theme-toggle" onclick="toggleTheme()">Toggle theme</button>
+			</div>
+		</div>
+	</div>
+</nav>

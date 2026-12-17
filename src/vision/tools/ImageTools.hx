@@ -6,7 +6,7 @@ import sys.io.File;
 import haxe.Http;
 import vision.formats.ImageIO;
 #if format
-import vision.formats.__internal.FormatImageLoader;
+import vision.formats._internal.images.FormatImageLoader;
 #end
 import haxe.io.Path;
 import haxe.crypto.Base64;
@@ -23,14 +23,16 @@ import vision.ds.ImageResizeAlgorithm;
 #if js
 import js.Browser;
 import js.html.CanvasElement;
-import vision.formats.__internal.JsImageLoader;
-import vision.formats.__internal.JsImageExporter;
+import vision.formats._internal.images.JsImageLoader;
+import vision.formats._internal.images.JsImageExporter;
 import js.Syntax;
 import js.lib.Uint8Array;
 #end
 import haxe.ds.Vector;
 import vision.ds.IntPoint2D;
 import vision.ds.Point2D;
+import vision.ds.Pixel;
+import vision.ds.PixelIterator;
 import vision.ds.Color;
 import vision.ds.Image;
 
@@ -38,42 +40,129 @@ using vision.tools.MathTools;
 using StringTools;
 
 /**
-	A class used to provide extra utilities to the `Image` class.
-
-	Those properties are not included because they are not needed for the basic functionality of that object.
-
-	to use those utilities, use this class at the top of you file:
-
-		using vision.tools.ImageTools;
+	Image extension methods for iterating pixels, converting coordinates, sampling neighborhoods, and reading or writing image formats. Import with using vision.tools.ImageTools.
 **/
 @:access(vision.ds.Image)
 class ImageTools {
+	//--------------------------------------------------------------------------
+	// Image convenience methods
+	//--------------------------------------------------------------------------
+
+	/**
+		Gets the image as a string.
+
+		@param image The image to format.
+		@param special Uses color strings by default. Pass false to display the packed image bytes.
+	**/
+	public static function toString(image:Image, special:Bool = true):String {
+		if (!special) {
+			return Std.string(image.backend().readPixels());
+		}
+		var description = "\n";
+		var previousRow = 0;
+		forEachPixel(image, (x, y, color) -> {
+			if (previousRow != y) {
+				previousRow = y;
+				description += "\n";
+			}
+			description += color.toString();
+		});
+		return description;
+	}
+
+	/**
+	    Iterates over each pixel from top to bottom within each column, starting at the leftmost column.
+	    @param callback A function to dispatch on each pixel: Arguments contain the X & Y of the pixel, and its color.
+	**/
+	public static inline function forEachPixel(image:Image, callback:(x:Int, y:Int, color:Color) -> Void) {
+		for (x in 0...image.width) {
+			for (y in 0...image.height) {
+				callback(x, y, image.getUnsafePixel(x, y));
+			}
+		}
+	}
+
+	/**
+		Visits the pixels inside the active view in the same order as `forEachPixel`.
+		Visits the entire image when no view is set.
+	**/
+	public static inline function forEachPixelInView(image:Image, callback:(x:Int, y:Int, color:Color) -> Void) {
+		final region = image.backend().viewRegion();
+		final bounds = region.bounds;
+		for (x in bounds.x...bounds.x + bounds.width)
+			for (y in bounds.y...bounds.y + bounds.height)
+				if (region.contains(x, y)) callback(x, y, image.getUnsafePixel(x, y));
+	}
+
+	/**
+		Returns a row-major iterator over the whole image. PixelIterator yields coordinates and color for each pixel.
+	**/
+	public static inline function iterator(image:Image):Iterator<Pixel> {
+		return new PixelIterator(image);
+	}
+
+	/**
+	    Returns a `Point2D` representing the center of the image
+	**/
+	public static inline function center(image:Image):Point2D {
+		return new Point2D(image.width / 2, image.height / 2);
+	}
+
+	/**
+		Converts a `Point2D` from pixel coordinates (for example, `(121, 435)`) to relative coordinates, for this image (for example, `(0.5, 0.5)`).
+		@param point A `Point2D` in pixel coordinates
+		@return A `Point2D` in relative coordinates, such that: `R = (Px / W, Py / H)`
+	**/
+	overload extern public static inline function pixelToRelative(image:Image, point:Point2D):Point2D {
+		return new Point2D(point.x / image.width, point.y / image.height);
+	}
+
+	/**
+		Converts pixel coordinates to relative coordinates in this image.
+		@param x The horizontal coordinate in pixels.
+		@param y The vertical coordinate in pixels.
+		@return A `Point2D` in relative coordinates.
+	**/
+	overload extern public static inline function pixelToRelative(image:Image, x:Float, y:Float):Point2D {
+		return new Point2D(x / image.width, y / image.height);
+	}
+
+	/**
+		Converts a `Point2D` from relative coordinates (for example, `(0.5, 0.5)`) to pixel coordinates, for this image (for example, `(121, 435)`).
+		@param point A `Point2D` in relative coordinates
+		@return A `Point2D` in pixel coordinates, such that: `P = (Rx * W, Ry * H)`
+	**/
+	overload extern public static inline function relativeToPixel(image:Image, point:Point2D):Point2D {
+		return new Point2D(point.x * image.width, point.y * image.height);
+	}
+
+	/**
+		Converts relative coordinates to pixel coordinates in this image.
+		@param x The relative horizontal coordinate.
+		@param y The relative vertical coordinate.
+		@return A `Point2D` in pixel coordinates.
+	**/
+	overload extern public static inline function relativeToPixel(image:Image, x:Float, y:Float):Point2D {
+		return new Point2D(x * image.width, y * image.height);
+	}
+
 	/**
 		The default algorithm to use when resizing an image by "brute force" (setting its `width`/`height` when `vision_allow_resize` is defined)
 	**/
 	public static var defaultResizeAlgorithm:ImageResizeAlgorithm = BilinearInterpolation;
 
 	/**
-		Gets an image from a file. 
-
-		the given path can be an absolute path or a relative path. a URL is valid too.  
-
-		**Note: On Non-`js` targets, this function requires the `format` library, and only supports PNG.**
-
-		To install:  
-		  
-		`haxelib install format`
-
-		@param image optional, if you don't want to create a new image instance (usage: `image.loadFromFile("path/to/image.png")`)
-		@param path the path to the image file. On `js`, it can only be a relative path/a URL
-
-		@returns the image object.
-		@throws LibraryRequired Thrown when used on `sys` targets without installing & including `format`
-		@throws ImageLoadingFailed Thrown when trying to load a corrupted file.
-		@throws WebResponseError Thrown when a file loading attempt from a URL fails.
-		@throws Unimplemented Thrown when used with unsupported file types.
+		Loads and decodes a local path synchronously, then copies the result into the supplied image. The available loader depends on the target.
 	**/
 	overload extern public static inline function loadFromFile(?image:Image, path:String, ?onComplete:Image->Void) {
+		#if (sys && !js)
+		final format = ImageFormat.fromString(Path.extension(path.split("?")[0]));
+		if (format == JPEG || format == WEBP) {
+			final result = path.contains("://") ? loadFromURL(image, path) : loadFromBytes(image, sys.io.File.getBytes(path), format);
+			if (onComplete != null) onComplete(result);
+			return;
+		}
+		#end
 		#if (!js)
 			#if format
 			var func:ByteArray -> Image;
@@ -143,35 +232,17 @@ class ImageTools {
 	}
 	
 	/**
-	    Saves an image to a path.
-
-		**Note: this function requires the `format` library, and only supports PNG.**
-
-		To install:
-
-		`haxelib install format`
-
-
-		@param image The image to save
-		@param pathWithFileName The path to save to
-		@param saveFormat An image format.
-		@throws LibraryRequired Thrown when used without installing & including `format`
-		@throws ImageSavingFailed Thrown when trying to save a corrupted image.
+		Decodes the requested image format with ImageIO and replaces the destination pixels. Creates a destination when none is supplied.
 	**/
-	@:deprecated("ImageTools.saveToFile() is deprecated. use ImageTools.exportToFile() instead")
-	public static function saveToFile(image:Image, pathWithFileName:String, saveFormat:ImageFormat = PNG) {
-		return exportToFile(image, pathWithFileName, saveFormat);
-	}
-
-	
 	public static function loadFromBytes(?image:Image, bytes:ByteArray, fileFormat:ImageFormat):Image {
 		image = image == null ? new Image(0, 0) : image;
 		image.copyImageFrom(
 			switch fileFormat {
-				case VISION: cast bytes;
+				case VISION: ImageIO.from.bytes.vision(bytes);
 				case PNG: ImageIO.from.bytes.png(bytes);
 				case BMP: ImageIO.from.bytes.bmp(bytes);
 				case JPEG: ImageIO.from.bytes.jpeg(bytes);
+				case WEBP: ImageIO.from.bytes.webp(bytes);
 				default: {
 					#if !vision_quiet
 					throw new Unimplemented('Using `ImageTools.fromBytes` with a file of type `${fileFormat}`');
@@ -190,22 +261,27 @@ class ImageTools {
 			return image.copyImageFrom(JsImageLoader.loadFileSync(path));
 		}
 		return image.copyImageFrom(loadFromFileNodeSync(path));
-		#else
+		#elseif sys
 		return loadFromBytes(image, File.getBytes(path), Path.extension(path));
+		#else
+		throw new Unimplemented("Synchronous file loading on this target");
 		#end
 	}
 
+	/**
+		Loads bytes from a URL with the active target’s loader and copies the decoded raster to the destination.
+	**/
 	public static function loadFromURL(?image:Image, url:String):Image {
 		#if js
 		if (hasJsDom()) {
 			return image.copyImageFrom(JsImageLoader.loadURLSync(url));
 		}
 		return image.copyImageFrom(loadFromUrlNodeSync(url));
-		#else
+		#elseif sys
 		var http = new Http(url);
 		var requestStatus = 2;
 		http.onBytes = (data) -> {
-			loadFromBytes(image, data, Path.extension(url));
+			image = loadFromBytes(image, data, Path.extension(url.split("?")[0]));
 			requestStatus = 1;
 		}
 		http.onError = (msg) -> {
@@ -230,14 +306,22 @@ class ImageTools {
 		}
 		
 		return image;
+		#else
+		throw new Unimplemented("Synchronous URL loading on this target");
 		#end
 	}
 
 	#if js
+	/**
+		Checks whether the JavaScript runtime has a document object.
+	**/
 	static inline function hasJsDom():Bool {
 		return Syntax.code("typeof document !== 'undefined'");
 	}
 
+	/**
+		Loads and decodes a file through Node and reports completion through the supplied callback.
+	**/
 	static function loadFromFileNode(path:String, ?image:Image, ?onComplete:Image->Void):Void {
 		var complete = onComplete != null ? onComplete : function(_){ };
 		if (image == null) {
@@ -246,11 +330,11 @@ class ImageTools {
 
 		if (!path.contains("://")) {
 			try {
-				var fs = Syntax.code("require('fs')");
-				var buffer = fs.readFileSync(path);
+				var fileSystem = Syntax.code("require('fs')");
+				var buffer = fileSystem.readFileSync(path);
 				var bytes = nodeBufferToBytes(buffer);
-				var ext = getFileExtension(path);
-				complete(loadFromBytes(image, bytes, ext));
+				var extension = getFileExtension(path);
+				complete(loadFromBytes(image, bytes, extension));
 			} catch (e:Dynamic) {
 				#if !vision_quiet
 				throw new ImageLoadingFailed(getFileExtension(path), Std.string(e));
@@ -295,8 +379,8 @@ class ImageTools {
 						}
 					}
 					var bytes = nodeBufferToBytes(buffer);
-					var ext = getFileExtension(path);
-					complete(loadFromBytes(image, bytes, ext));
+					var extension = getFileExtension(path);
+					complete(loadFromBytes(image, bytes, extension));
 				} catch (e:Dynamic) {
 					complete(null);
 				}
@@ -306,6 +390,9 @@ class ImageTools {
 		});
 	}
 
+	/**
+		Reads local file bytes through Node and decodes using the path extension.
+	**/
 	static function loadFromFileNodeSync(path:String):Image {
 		if (path.contains("://")) {
 			#if !vision_quiet
@@ -314,11 +401,11 @@ class ImageTools {
 			return new Image(0, 0);
 		}
 		try {
-			var fs = Syntax.code("require('fs')");
-			var buffer = fs.readFileSync(path);
+			var fileSystem = Syntax.code("require('fs')");
+			var buffer = fileSystem.readFileSync(path);
 			var bytes = nodeBufferToBytes(buffer);
-			var ext = getFileExtension(path);
-			return loadFromBytes(null, bytes, ext);
+			var extension = getFileExtension(path);
+			return loadFromBytes(null, bytes, extension);
 		} catch (e:Dynamic) {
 			#if !vision_quiet
 			throw new ImageLoadingFailed(getFileExtension(path), Std.string(e));
@@ -327,6 +414,9 @@ class ImageTools {
 		}
 	}
 
+	/**
+		Obtains URL bytes through the Node synchronous loading path and decodes using the URL extension.
+	**/
 	static function loadFromUrlNodeSync(path:String):Image {
 		#if !vision_quiet
 		throw new Unimplemented("ImageTools.loadFromURL (js node sync)");
@@ -334,27 +424,37 @@ class ImageTools {
 		return new Image(0, 0);
 	}
 
+	/**
+		Copies bytes from a Node buffer into a Haxe byte array.
+	**/
 	static function nodeBufferToBytes(buffer:Dynamic):ByteArray {
-		var u8:Uint8Array = cast buffer;
-		var bytes = haxe.io.Bytes.alloc(u8.byteLength);
-		for (i in 0...u8.byteLength) {
-			bytes.set(i, u8[i]);
+		var sourceBytes:Uint8Array = cast buffer;
+		var bytes = haxe.io.Bytes.alloc(sourceBytes.byteLength);
+		for (i in 0...sourceBytes.byteLength) {
+			bytes.set(i, sourceBytes[i]);
 		}
 		return bytes;
 	}
 
+	/**
+		Extracts the last dot-separated component and strips a query string.
+	**/
 	static function getFileExtension(path:String):String {
 		return path.split(".").pop().split("?").shift();
 	}
 	#end
 
+	/**
+		Encodes the image through ImageIO in the requested file format.
+	**/
 	public static function exportToBytes(?image:Image, format:ImageFormat):ByteArray {
 		image = image == null ? new Image(0, 0) : image;
 		return switch format {
-			case VISION: image.underlying;
+			case VISION: ImageIO.to.bytes.vision(image);
 			case PNG: ImageIO.to.bytes.png(image);
 			case BMP: ImageIO.to.bytes.bmp(image);
 			case JPEG: ImageIO.to.bytes.jpeg(image);
+			case WEBP: ImageIO.to.bytes.webp(image);
 			default: {
 				#if !vision_quiet
 				throw new Unimplemented('Using `ImageTools.toBytes` with a file of type `${format}`');
@@ -364,65 +464,17 @@ class ImageTools {
 		};
 	}
 
+	/**
+		Writes the encoded image to a file on system targets or initiates a browser download on JavaScript.
+	**/
 	public static function exportToFile(image:Image, pathWithFileName:String, format:ImageFormat = PNG) {
 		#if js
 		JsImageExporter.saveToFileAsync(image, pathWithFileName, format);
-		#else
+		#elseif sys
 		File.saveBytes(pathWithFileName, exportToBytes(image, format));
-		#end
-	}
-
-	/**
-		Adds an `Image` to the screen.
-
-		**Currently, this function only works on the web**, and
-		it uses an absolutely positioned canvas element.
-
-		#### Notice - JS Only
-
-		if you want to use this function to add an image to a web page,
-		and also want to use different units than pixels, you can use the `units` parameter.
-
-			addToScreen(image, 50, 20, {xUnits: "vw", yUnits: "vh", zIndex: 1});
-
-		@param image the image to add.
-		@param x the x position of the image.
-		@param y the y position of the image.
-
-		@returns the image object.
-	**/
-	public static function addToScreen(image:Image, x:Int, y:Int, ?units:{?xUnits:String, ?yUnits:String, ?zIndex:String}):Image {
-		#if (!js || nodejs)
 		#else
-		var c = js.Browser.document.createCanvasElement();
-
-		c.width = image.width;
-		c.height = image.height;
-
-		var ctx = c.getContext2d();
-		var imageData = ctx.getImageData(0, 0, image.width, image.height);
-		var data = imageData.data;
-
-		for (x in 0...image.width) {
-			for (y in 0...image.height) {
-				var i = (y * image.width + x) * 4;
-        for (o in 0...4)
-				  data[i + o] = image.underlying[i + (@:privateAccess Image.OFFSET + 1) + o];
-			}
-		}
-
-		ctx.putImageData(imageData, 0, 0);
-
-		c.style.position = "absolute";
-		if (units == null) units = {};
-
-		c.style.top = (y + units.yUnits) != null ? y + units.yUnits : y + "px";
-		c.style.left = (x + units.xUnits) != null ? x + units.xUnits : x + "px";
-		if (units.zIndex != null) c.style.zIndex = units.zIndex;
-
-		js.Browser.document.body.appendChild(c);
+		throw new Unimplemented("Saving to a file path on this target");
 		#end
-		return image;
 	}
 
 	/**
@@ -446,59 +498,56 @@ class ImageTools {
 	}
 
 	/**
-		Gets an iterator over all neighboring pixels at `x, y`.
-
-		The pixels are iterated on from left to right, top to bottom.
-
-		@param image The image to get the neighbors in.
-		@param x The x position of the pixel.
-		@param y The y position of the pixel.
-		@param kernelSize the width & height of the kernel.
-		@param circular Whether or not the kernel is a circle, or a square. to get more "accurate" neighbors, set this to `true`. `false` by default.
-		@return an `Array2D` of colors
+		Returns a clamped-color iterator over the requested neighborhood. The circular option applies the iterator’s distance filter to the offset candidates.
 	**/
 	public static extern inline function getNeighborsOfPixelIter(image:Image, x:Int, y:Int, kernelSize:Int, circular:Bool = false):Iterator<Color> {
 		return new NeighborsIterator(image, x, y, kernelSize, circular);
 	}
-
-	public static inline function grayscalePixel(pixel:Color):Color {
-		final gray = #if vision_better_grayscale Std.int(0.2126 * pixel.red + 0.7152 * pixel.green + 0.0722 * pixel.blue) #else Std.int((pixel.red
-			+ pixel.green + pixel.blue) / 3) #end;
-		return Color.fromRGBA(gray, gray, gray, pixel.alpha);
-	}
 }
 
+/**
+	Traverses neighboring offsets and reads edge-clamped image samples.
+**/
 private class NeighborsIterator {
-	var roundedDown:Int;
+	var radius:Int;
 	var image:Image;
 	var x:Int;
 	var y:Int;
-	var X:Int;
-	var Y:Int;
+	var columnOffset:Int;
+	var rowOffset:Int;
 	var circular:Bool;
 
+	/**
+		Stores the sample center and derives the scan radius from the requested kernel size.
+	**/
 	public inline function new(image:Image, x:Int, y:Int, kernelSize:Int, circular:Bool = false) {
 		this.image = image;
-		this.roundedDown = (kernelSize - 1) >> 1;
+		this.radius = (kernelSize - 1) >> 1;
 		this.x = x;
 		this.y = y;
 		this.circular = circular;
-		X = -roundedDown;
-		Y = -roundedDown;
+		columnOffset = -radius;
+		rowOffset = -radius;
 	}
 
+	/**
+		Advances the row offset, wrapping to the next column when necessary, then reads the next eligible sample.
+	**/
 	public inline function next():Color {
 		do {
-			Y += 1;
-			if (Y > roundedDown) {
-				Y = -roundedDown;
-				X += 1;
+			rowOffset += 1;
+			if (rowOffset > radius) {
+				rowOffset = -radius;
+				columnOffset += 1;
 			}
-		} while (circular && ({x: X, y: Y} : Point2D).distanceBetweenPoints({x: roundedDown, y: roundedDown}) > roundedDown);
-		return image.getSafePixel(x + X, y + Y);
+		} while (circular && ({x: columnOffset, y: rowOffset} : Point2D).distanceBetweenPoints({x: radius, y: radius}) > radius);
+		return image.getSafePixel(x + columnOffset, y + rowOffset);
 	}
 
+	/**
+		Checks whether the current offsets remain within the scan limits.
+	**/
 	public inline function hasNext():Bool {
-		return X <= roundedDown && Y <= roundedDown;
+		return columnOffset <= radius && rowOffset <= radius;
 	}
 }

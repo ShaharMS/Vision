@@ -33,7 +33,7 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 			&nbsp;  
 		**/
 		#end
-	public static inline var TRANSPARENT:Color = 0x00000000;
+	extern public static inline var TRANSPARENT:Color = 0x00000000;
 	#end
 
 	/**
@@ -593,7 +593,7 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 
 		@param Red	The red value of the color from 0 to 255
 		@param Green	The green value of the color from 0 to 255
-		@param Blue	The green value of the color from 0 to 255
+		@param Blue	The blue value of the color from 0 to 255
 		@param Alpha	How opaque the color should be, from 0 to 255, default is 255
 		@return The color as a Color
 	**/
@@ -628,7 +628,7 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 
 		@param Red	The red value of the color from 0 to 1
 		@param Green	The green value of the color from 0 to 1
-		@param Blue	The green value of the color from 0 to 1
+		@param Blue	The blue value of the color from 0 to 1
 		@param Alpha	How opaque the color should be, from 0 to 1, default is 1
 		@return The color as a `Color`
 	**/
@@ -636,6 +636,114 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 		var color = new Color();
 		return color.setRGBAFloat(Red, Green, Blue, Alpha);
 	}
+
+	/**
+		Creates an eight-bit sRGB color from linear-light RGB and straight alpha.
+		The RGB transfer curve compresses bright values so stored sRGB values represent
+		visible brightness more evenly. RGB uses the transfer curve and alpha does not.
+		Each channel is clipped to the unit interval and rounded to the nearest byte.
+	**/
+	public static function fromLinearRGBA(red:Float, green:Float, blue:Float, alpha:Float = 1):Color {
+		return fromRGBA(quantize(linearToSrgb(red)), quantize(linearToSrgb(green)), quantize(linearToSrgb(blue)), quantize(alpha));
+	}
+
+	/**
+		Decodes the sRGB transfer curve so the RGB components are proportional
+		to light intensity. Use these components for calculations that need light
+		to add linearly. Alpha is returned as a straight unit value.
+	**/
+	public function toLinearRGBA():{red:Float, green:Float, blue:Float, alpha:Float} {
+		return {red: srgbToLinear(redFloat), green: srgbToLinear(greenFloat), blue: srgbToLinear(blueFloat), alpha: alphaFloat};
+	}
+
+	/**
+		Creates an sRGB color from perceptual lightness, signed OKLab axes and straight
+		unit alpha. The a axis represents green-to-red variation and the b axis
+		represents blue-to-yellow variation. The inverse transform first maps these
+		coordinates to cube-root cone-response components, cubes the components,
+		then converts them to linear RGB. Out-of-gamut RGB clips before byte storage.
+	**/
+	public static function fromOKLab(lightness:Float, a:Float, b:Float, alpha:Float = 1):Color {
+		final longResponse = cube(lightness + 0.3963377774 * a + 0.2158037573 * b);
+		final mediumResponse = cube(lightness - 0.1055613458 * a - 0.0638541728 * b);
+		final shortResponse = cube(lightness - 0.0894841775 * a - 1.2914855480 * b);
+		return fromLinearRGBA(
+			4.0767416621 * longResponse - 3.3077115913 * mediumResponse + 0.2309699292 * shortResponse,
+			-1.2684380046 * longResponse + 2.6097574011 * mediumResponse - 0.3413193965 * shortResponse,
+			-0.0041960863 * longResponse - 0.7034186147 * mediumResponse + 1.7076147010 * shortResponse,
+			alpha
+		);
+	}
+
+	/**
+		Extracts lightness and the two signed OKLab color axes. First decode sRGB
+		into linear light. Then mix the channels into three cone-response components
+		and take their cube roots. A second matrix combines those roots into lightness
+		and color differences. Alpha is carried through without conversion.
+	**/
+	public function toOKLab():{lightness:Float, a:Float, b:Float, alpha:Float} {
+		final linearColor = toLinearRGBA();
+		// Björn Ottosson'shortResponseRoot linear sRGB to OKLab matrices.
+		final longResponseRoot = Math.pow(0.4122214708 * linearColor.red + 0.5363325363 * linearColor.green + 0.0514459929 * linearColor.blue, 1.0 / 3);
+		final mediumResponseRoot = Math.pow(0.2119034982 * linearColor.red + 0.6806995451 * linearColor.green + 0.1073969566 * linearColor.blue, 1.0 / 3);
+		final shortResponseRoot = Math.pow(0.0883024619 * linearColor.red + 0.2817188376 * linearColor.green + 0.6299787005 * linearColor.blue, 1.0 / 3);
+		return {
+			lightness: 0.2104542553 * longResponseRoot + 0.7936177850 * mediumResponseRoot - 0.0040720468 * shortResponseRoot,
+			a: 1.9779984951 * longResponseRoot - 2.4285922050 * mediumResponseRoot + 0.4505937099 * shortResponseRoot,
+			b: 0.0259040371 * longResponseRoot + 0.7827717662 * mediumResponseRoot - 0.8086757660 * shortResponseRoot,
+			alpha: linearColor.alpha
+		};
+	}
+
+	/**
+		Creates an sRGB color from OKLCH lightness in [0, 1], nonnegative chroma, hue in degrees, and unit alpha.
+		Hue wraps around 360 degrees. Channels outside the sRGB gamut are clipped.
+	**/
+	public static function fromOKLCH(lightness:Float, chroma:Float, hue:Float, alpha:Float = 1):Color {
+		if (chroma <= 0) return fromOKLab(lightness, 0, 0, alpha);
+		final radians = (hue % 360) * Math.PI / 180;
+		return fromOKLab(lightness, chroma * Math.cos(radians), chroma * Math.sin(radians), alpha);
+	}
+
+	/**
+		Converts the two OKLab color axes into polar coordinates. Chroma is the
+		distance from the neutral origin and hue is the angle measured from the
+		positive a axis in degrees. Hue is wrapped to [0, 360). Near-neutral colors
+		below the chroma tolerance return zero chroma and hue.
+	**/
+	public function toOKLCH():{lightness:Float, chroma:Float, hue:Float, alpha:Float} {
+		final perceptualColor = toOKLab();
+		final chroma = Math.sqrt(perceptualColor.a * perceptualColor.a + perceptualColor.b * perceptualColor.b);
+		if (chroma < 0.000004) return {lightness: perceptualColor.lightness, chroma: 0, hue: 0, alpha: perceptualColor.alpha};
+		final hue = Math.atan2(perceptualColor.b, perceptualColor.a) * 180 / Math.PI;
+		return {lightness: perceptualColor.lightness, chroma: chroma, hue: hue < 0 ? hue + 360 : hue, alpha: perceptualColor.alpha};
+	}
+
+	/**
+		Decodes an sRGB unit channel with a linear segment near black and a power curve above it.
+	**/
+	static inline function srgbToLinear(channel:Float):Float {
+		return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+	}
+
+	/**
+		Encodes a linear-light channel with a linear segment near black and a power curve above it.
+	**/
+	static inline function linearToSrgb(channel:Float):Float {
+		return channel <= 0.0031308 ? channel * 12.92 : 1.055 * Math.pow(channel, 1 / 2.4) - 0.055;
+	}
+
+	/**
+		Clips a unit channel to the representable range and rounds to the nearest byte. NaN maps to zero.
+	**/
+	static inline function quantize(channel:Float):Int {
+		return Math.isNaN(channel) ? 0 : Math.round(Math.max(0, Math.min(1, channel)) * 255);
+	}
+
+	/**
+		Raises a component to the third power while preserving its sign.
+	**/
+	static inline function cube(value:Float):Float return value * value * value;
 
 	/**
 		Generate a color from CMYK values (0 to 1)
@@ -728,12 +836,12 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 		@return	The interpolated color as a `Color`
 	**/
 	public static inline function interpolate(Color1:Color, Color2:Color, Factor:Float = 0.5):Color {
-		final r:Int = Std.int((Color2.red - Color1.red) * Factor + Color1.red);
-		final g:Int = Std.int((Color2.green - Color1.green) * Factor + Color1.green);
-		final b:Int = Std.int((Color2.blue - Color1.blue) * Factor + Color1.blue);
-		final a:Int = Std.int((Color2.alpha - Color1.alpha) * Factor + Color1.alpha);
+		final red:Int = Std.int((Color2.red - Color1.red) * Factor + Color1.red);
+		final green:Int = Std.int((Color2.green - Color1.green) * Factor + Color1.green);
+		final blue:Int = Std.int((Color2.blue - Color1.blue) * Factor + Color1.blue);
+		final alpha:Int = Std.int((Color2.alpha - Color1.alpha) * Factor + Color1.alpha);
 
-		return fromRGBA(r, g, b, a);
+		return fromRGBA(red, green, blue, alpha);
 	}
 
 	/**
@@ -807,6 +915,9 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 			Std.int(lhs.blue / rhs.blue == 0 ? 1 : rhs.blue), Std.int(lhs.alpha / rhs.alpha == 0 ? 1 : rhs.alpha));
 	}
 
+	/**
+		Returns Euclidean color distance in eight-bit RGB channel units. Include alpha as a fourth axis by enabling considerTransparency.
+	**/
 	public static inline function distanceBetween(lhs:Color, rhs:Color, considerTransparency:Bool = true):Float {
 		return Math.sqrt(
 			Math.pow(lhs.red - rhs.red, 2) +
@@ -815,16 +926,24 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 			(considerTransparency ? Math.pow(lhs.alpha - rhs.alpha, 2) : 0));
 	}
 
+	/**
+		Returns Euclidean distance on unit RGB channels, optionally including
+		unit alpha. Divides by the maximum possible distance, √3 for RGB or 2
+		for RGBA, so the result lies between zero and one.
+	**/
 	public static inline function differenceBetween(lhs:Color, rhs:Color, considerTransparency:Bool = true):Float {
-		var diff = Math.sqrt(
+		var distance = Math.sqrt(
 			Math.pow(lhs.redFloat - rhs.redFloat, 2) +
 			Math.pow(lhs.greenFloat - rhs.greenFloat, 2) +
 			Math.pow(lhs.blueFloat - rhs.blueFloat, 2) +
 			(considerTransparency ? Math.pow(lhs.alphaFloat - rhs.alphaFloat, 2) : 0));
 
-		return diff / (considerTransparency ? 2 : MathTools.SQRT3);
+		return distance / (considerTransparency ? 2 : MathTools.SQRT3);
 	}
 
+	/**
+		Averages normalized color channels independently. If transparency is excluded, the result is opaque.
+	**/
 	public static inline function getAverage(fromColors:Array<Color>, considerTransparency:Bool = true):Color {
 		var reds = [], blues = [], greens = [], alphas = [];
 		for (color in fromColors) {
@@ -961,7 +1080,7 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 
 		@param Red	The red value of the color from 0 to 255
 		@param Green	The green value of the color from 0 to 255
-		@param Blue	The green value of the color from 0 to 255
+		@param Blue	The blue value of the color from 0 to 255
 		@param Alpha	How opaque the color should be, from 0 to 255, default is 255
 		@return This color
 	**/
@@ -978,7 +1097,7 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 
 		@param Red	The red value of the color from 0 to 1
 		@param Green	The green value of the color from 0 to 1
-		@param Blue	The green value of the color from 0 to 1
+		@param Blue	The blue value of the color from 0 to 1
 		@param Alpha	How opaque the color should be, from 0 to 1, default is 1
 		@return This color
 	**/
@@ -1043,11 +1162,11 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 	**/
 	inline function setHSChromaMatch(Hue:Float, Saturation:Float, Chroma:Float, Match:Float, Alpha:Float):Color {
 		Hue %= 360;
-		final hueD = Hue / 60;
-		final mid = Chroma * (1 - Math.abs(hueD % 2 - 1)) + Match;
+		final hueSector = Hue / 60;
+		final mid = Chroma * (1 - Math.abs(hueSector % 2 - 1)) + Match;
 		Chroma += Match;
 
-		switch (Std.int(hueD)) {
+		switch (Std.int(hueSector)) {
 			case 0: setRGBAFloat(Chroma, mid, Match, Alpha);
 			case 1: setRGBAFloat(mid, Chroma, Match, Alpha);
 			case 2: setRGBAFloat(Match, Chroma, mid, Alpha);
@@ -1060,34 +1179,42 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 	}
 
 	/**
+		Converts this color to grayscale and preserves its alpha.
+
 		@param simple When enabled, gets the gray by averaging this color's channel values, instead of using a special ratio for more accurate grayscaling. Defaults to `false`
+		@param truncate Drops the fractional part of the gray value. Defaults to rounding to the nearest integer.
 	**/
-	public inline function grayscale(simple:Bool = false):Color {
-		final gray = if (simple) Std.int(Math.round((red + green + blue) / 3)) else Std.int(Math.round(0.2126 * red + 0.7152 * green + 0.0722 * blue));
+	public inline function grayscale(simple:Bool = false, truncate:Bool = false):Color {
+		final value = simple ? (red + green + blue) / 3 : 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+		final gray = truncate ? Std.int(value) : Math.round(value);
 		return this = setRGBA(gray, gray, gray, alpha);
 	}
 
 	/**
-		Turns this color black/white, according to the values of the color channels.
-
-		@param threshold The threshold for converting to black and white: `threshold` is the maximum average of the three color components, that will still be considered black. `threshold` is a value between 0 and 255. The higher the value, the more "sensitive" the conversion. The default value is 128.
+		Returns white when the maximum RGB component exceeds threshold, and black otherwise. Threshold is in byte channel units. The original alpha is preserved.
 	**/
 	public inline function blackOrWhite(threshold:Int = 128):Color {
 		final colorValue:Int = MathTools.max(red, green, blue);
-		var a = alpha;
+		var originalAlpha = alpha;
 		if (colorValue > threshold) {
 			this = 0xFFFFFFFF;
 		} else {
 			this = 0xFF000000;
 		}
-		alpha = a;
+		alpha = originalAlpha;
 		return this;
 	}
 
+	/**
+		Wraps a packed ARGB integer as a Color. The default value is transparent black.
+	**/
 	public inline function new(value:Int = 0) {
 		this = value;
 	}
 
+	/**
+		Returns the current packed pixel value, converting through Std.int on Neko.
+	**/
 	inline function getThis():Int {
 		#if neko
 		return Std.int(this);
@@ -1097,6 +1224,9 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 	}
 
 
+	/**
+		Normalizes the packed value to the target integer representation before channel writes.
+	**/
 	inline function validate():Void {
 		#if neko
 		this = Std.int(this);
@@ -1219,24 +1349,36 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 		return value;
 	}
 
+	/**
+		Computes chromatic angle with atan2 of the RGB opponent components, then wraps a negative angle into the degree range.
+	**/
 	function get_hue():Float {
-		var hueRad = Math.atan2(Math.sqrt(3) * (greenFloat - blueFloat), 2 * redFloat - greenFloat - blueFloat);
+		var hueRadians = Math.atan2(Math.sqrt(3) * (greenFloat - blueFloat), 2 * redFloat - greenFloat - blueFloat);
 		var hue:Float = 0;
-		if (hueRad != 0) {
+		if (hueRadians != 0) {
 			hue = 180 / Math.PI * Math.atan2(Math.sqrt(3) * (greenFloat - blueFloat), 2 * redFloat - greenFloat - blueFloat);
 		}
 
 		return hue < 0 ? hue + 360 : hue;
 	}
 
+	/**
+		Returns the maximum unit RGB component.
+	**/
 	inline function get_brightness():Float {
 		return maxColor();
 	}
 
+	/**
+		Returns the difference between maximum and minimum unit RGB divided by brightness.
+	**/
 	inline function get_saturation():Float {
 		return (maxColor() - minColor()) / brightness;
 	}
 
+	/**
+		Returns the midpoint of the highest and lowest unit RGB components.
+	**/
 	inline function get_lightness():Float {
 		return (maxColor() + minColor()) / 2;
 	}
@@ -1271,18 +1413,30 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 		return this & 0x00ffffff;
 	}
 
+	/**
+		Returns the largest normalized RGB channel, as used for HSV value and HSL lightness.
+	**/
 	inline function maxColor():Float {
 		return Math.max(redFloat, Math.max(greenFloat, blueFloat));
 	}
 
+	/**
+		Returns the smallest normalized RGB channel, as used with the maximum to calculate chroma.
+	**/
 	inline function minColor():Float {
 		return Math.min(redFloat, Math.min(greenFloat, blueFloat));
 	}
 
+	/**
+		Clamps one packed channel to the byte range before packing it into the color.
+	**/
 	inline function boundChannel(value:Int):Int {
 		return value > 0xff ? 0xff : value < 0 ? 0 : value;
 	}
 
+	/**
+		Formats the color as a prefixed hex value with alpha. With console.hx, produces a background swatch.
+	**/
 	public function toString() {
 		#if console.hx
 		return '<bg${toWebString()}>  </>';
@@ -1291,12 +1445,16 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 		#end
 	}
 
+	/**
+		Returns the raw packed ARGB integer, whose signed value can be negative.
+	**/
 	public function toInt():Int {
 		return getThis();
 	}
 
 	//--------------------------------------------------------------------------
-	// Special Operator Overloads
+	// Comparisons use packed numeric values. Bitwise operators act on the
+	// packed channels directly, including alpha.
 	//--------------------------------------------------------------------------
 
 	@:op(A > B)
@@ -1540,12 +1698,14 @@ abstract Color(Int) from Int from UInt to Int to UInt {
 	}
 }
 
+/** Three colors formed by rotating hues relative to the starting color. **/
 typedef Harmony = {
 	original:Color,
 	warmer:Color,
 	colder:Color
 }
 
+/** Three colors with equally spaced hues on the color wheel. **/
 typedef TriadicHarmony = {
 	color1:Color,
 	color2:Color,

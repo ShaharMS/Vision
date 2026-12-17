@@ -5,10 +5,16 @@ import tests.support.ColorAssertions;
 import vision.ds.Color;
 import vision.ds.Pixel;
 
+/**
+	Pixel column, row and packed color fields.
+**/
 @:access(vision.ds.Pixel)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class PixelTest extends utest.Test {
+	/**
+		Creates the coordinate and packed-color fixture.
+	**/
 	function createPixel():Pixel {
 		return new Pixel(1, 2, 0xFF336699);
 	}

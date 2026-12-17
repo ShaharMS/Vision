@@ -3,6 +3,9 @@ package tests;
 import tests.support.ExceptionAssertions;
 import vision.exceptions.InvalidGaussianKernelSize;
 
+/**
+	Distinct diagnostics for zero, negative and even Gaussian sizes.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class InvalidGaussianKernelSizeTest extends utest.Test {

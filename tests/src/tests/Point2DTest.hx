@@ -4,14 +4,23 @@ import tests.support.ApproxAssertions;
 import utest.Assert;
 import vision.ds.Point2D;
 
+/**
+	Two-dimensional point construction, copying, distance and bearing.
+**/
 @:access(vision.ds.Point2D)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class Point2DTest extends utest.Test {
+	/**
+		Creates the point fixture with fixed, distinct coordinates.
+	**/
 	function createPoint():Point2D {
 		return new Point2D(3.5, -2.25);
 	}
 
+	/**
+		Compares the actual coordinates against expected positions.
+	**/
 	function assertPoint(expectedX:Float, expectedY:Float, actual:Point2D):Void {
 		ApproxAssertions.equalsFloat(expectedX, actual.x);
 		ApproxAssertions.equalsFloat(expectedY, actual.y);

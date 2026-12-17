@@ -4,6 +4,9 @@ import haxe.Exception;
 import tests.support.ExceptionAssertions;
 import vision.exceptions.MultithreadFailure;
 
+/**
+	Worker number and underlying reason in a job error.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class MultithreadFailureTest extends utest.Test {

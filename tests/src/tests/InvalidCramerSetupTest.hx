@@ -4,6 +4,9 @@ import tests.support.ExceptionAssertions;
 import vision.ds.Matrix2D;
 import vision.exceptions.InvalidCramerSetup;
 
+/**
+	Matrix and constant-vector sizes in the setup diagnostic.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class InvalidCramerSetupTest extends utest.Test {

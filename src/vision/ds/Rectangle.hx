@@ -1,21 +1,24 @@
 package vision.ds;
 
+/**
+	Mutable integer bounds with an origin and extents. In image space x moves right and y moves down. When used as a pixel region, the right and bottom edges are exclusive.
+**/
 @:structInit
 class Rectangle {
 	/**
-		The `x` position of this `Rectangle`
+		Horizontal origin, in pixels for image bounds.
 	**/
 	public var x:Int;
 	/**
-		The `y` position of this `Rectangle`
+		Vertical origin, in pixels for image bounds.
 	**/
 	public var y:Int;
 	/**
-		The `width` of this `Rectangle`
+		Horizontal extent. The exclusive right edge is x + width.
 	**/
 	public var width:Int;
 	/**
-		The `height` of this `Rectangle`
+		Vertical extent. The exclusive bottom edge is y + height.
 	**/
 	public var height:Int;
 }

@@ -5,7 +5,13 @@ import haxe.macro.Context;
 import haxe.macro.Expr;
 import StringTools;
 
+/**
+	Reduces inlining for Vision classes on JVM-family and Lua targets. Preserves externally declared functions, inline constants and methods that rely on inlining for assignment semantics.
+**/
 class InlineProtectionMacro {
+    /**
+        Filters inline access flags for the affected targets unless the protection define is disabled.
+    **/
     public static function build():Array<Field> {
         if (Context.defined("vision_disable_inline_protection")) {
             return null;
@@ -56,6 +62,9 @@ class InlineProtectionMacro {
         return fields;
     }
 
+    /**
+        Tests whether the field is declared extern.
+    **/
     private static function hasExternAccess(access:Array<Access>):Bool {
         for (entry in access) {
             if (entry == AExtern) {
@@ -65,15 +74,21 @@ class InlineProtectionMacro {
         return false;
     }
 
+    /**
+        Tests whether the class being compiled belongs to the Vision package.
+    **/
     private static function isVisionPackage():Bool {
         var localClass = Context.getLocalClass();
         if (localClass == null) {
             return false;
         }
-        var pack = localClass.get().pack;
-        return pack != null && pack.length > 0 && pack[0] == "vision";
+        var packageSegments = localClass.get().pack;
+        return packageSegments != null && packageSegments.length > 0 && packageSegments[0] == "vision";
     }
 
+    /**
+        Checks whether the current type delegates its implementation to the target.
+    **/
     private static function isExternLocalType():Bool {
         return switch (Context.getLocalType()) {
             case TInst(c, _): c.get().isExtern;
@@ -84,6 +99,9 @@ class InlineProtectionMacro {
         };
     }
 
+    /**
+        Recognizes an abstract type or its generated implementation class.
+    **/
     private static function isAbstractLocalType():Bool {
         return switch (Context.getLocalType()) {
             case TAbstract(_, _): true;
@@ -91,23 +109,32 @@ class InlineProtectionMacro {
         };
     }
 
+    /**
+        Recognizes generated abstract implementation classes by metadata or naming convention.
+    **/
     private static function isAbstractImplClass():Bool {
         var localClass = Context.getLocalClass();
         if (localClass == null) {
             return false;
         }
-        var cls = localClass.get();
-        if (cls.meta != null && cls.meta.has(":impl")) {
+        var localTypeInfo = localClass.get();
+        if (localTypeInfo.meta != null && localTypeInfo.meta.has(":impl")) {
             return true;
         }
-        var name = cls.name;
+        var name = localTypeInfo.name;
         return name != null && StringTools.endsWith(name, "_Impl_");
     }
 
+    /**
+        Keeps inline access for setters and functions that assign directly to this.
+    **/
     private static function shouldKeepInline(field:Field, isAbstractType:Bool):Bool {
         return isSetterField(field) || functionHasThisAssignment(field);
     }
 
+    /**
+        Checks whether the candidate field is a static variable.
+    **/
     private static function isStaticInlineVar(field:Field, access:Array<Access>):Bool {
         var isStatic = false;
         for (entry in access) {
@@ -122,6 +149,9 @@ class InlineProtectionMacro {
         };
     }
 
+    /**
+        Recognizes setter names and property fields with writable accessors.
+    **/
     private static function isSetterField(field:Field):Bool {
         if (field.name != null) {
             if (StringTools.startsWith(field.name, "set_")) {
@@ -140,6 +170,9 @@ class InlineProtectionMacro {
         };
     }
 
+    /**
+        Checks executable portions of a field for assignments to this.
+    **/
     private static function functionHasThisAssignment(field:Field):Bool {
         return switch (field.kind) {
             case FFun(fn): exprHasThisAssignment(fn.expr);
@@ -148,6 +181,9 @@ class InlineProtectionMacro {
         };
     }
 
+    /**
+        Walks a Haxe expression tree looking for operations that assign to this.
+    **/
     private static function exprHasThisAssignment(expr:Expr):Bool {
         if (expr == null) {
             return false;
@@ -200,6 +236,9 @@ class InlineProtectionMacro {
         };
     }
 
+    /**
+        Checks a list of child expressions for an assignment to this.
+    **/
     private static function anyExprHasThisAssignment(exprs:Array<Expr>):Bool {
         for (e in exprs) {
             if (exprHasThisAssignment(e)) {
@@ -209,6 +248,9 @@ class InlineProtectionMacro {
         return false;
     }
 
+    /**
+        Recognizes simple and compound assignment operators.
+    **/
     private static function isAssignOp(op:Binop):Bool {
         return switch (op) {
             case OpAssignOp(_): true;
@@ -216,6 +258,9 @@ class InlineProtectionMacro {
         };
     }
 
+    /**
+        Recognizes the expression representing this, including supported wrappers.
+    **/
     private static function isThisExpr(expr:Expr):Bool {
         if (expr == null) {
             return false;

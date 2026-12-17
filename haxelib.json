@@ -1,10 +1,10 @@
 {
     "name": "vision",
     "license": "MIT",
-    "version": "2.2.0",   
+    "version": "3.0.0",
     "description": "Vision is a simple, powerful and flexible computer vision & image processing library for Haxe.",
     "contributors": ["ShaharMS"],
-    "releasenote": "Seam carving, Hough line/circle detection, Harris corners, higher-quality resizing, modern image I/O, and cross-target reliability.",
+    "releasenote": "Native GPU Screen and image acceleration, composable image views, portable codecs, and OpenType text rendering.",
     "tags": ["cv", "computer-vision", "im", "image-manipulation", "cross", "cross-framework", "image", "image-processing", "ip", "feature-detection"],
     "classPath": "src",
     "dependencies": {},

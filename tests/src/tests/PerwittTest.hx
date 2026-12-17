@@ -9,6 +9,9 @@ import vision.algorithms.Perwitt;
 import vision.ds.Color;
 import vision.ds.Image;
 
+/**
+	Directional contrast responses and thresholded edge detection.
+**/
 @:access(vision.algorithms.Perwitt)
 @:visionMaturity("semantic")
 @:visionLifecycle("active")

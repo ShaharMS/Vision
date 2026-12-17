@@ -7,37 +7,46 @@ import vision.ds.Image;
 import vision.ds.IntPoint2D;
 
 /**
- * An iterative, partially recursive line detection implementation by [Shahar Marcus](https://www.github.com/ShaharMS).
- */
+	Traces candidate lines through bright pixels and combines nearby segments.
+	The tracing routine follows local neighbors in a preferred direction from a
+	seed point. Coverage uses a discrete line walk and penalizes gaps, and the
+	correction routine joins endpoints that are close and similarly oriented.
+**/
 class SimpleLineDetector {
 	public static var image:Image;
 
+	/**
+		Follows pixels with red equal to 255 from a nonzero seed. The preferred directions control the signs of the search offsets. Returns null when the seed is invalid or the resulting length does not strictly exceed minLineLength.
+	**/
 	public static function findLineFromPoint(image:Image, point:Int16Point2D, minLineLength:Float, preferTTB:Bool = false, preferRTL:Bool = false):Line2D {
 		final startX = point.x, startY = point.y;
-		final yArr = preferTTB ? [0, 1, 2] : [0, -1, -2];
-		final xArr = preferRTL ? [0, -1, -2] : [0, 1, 2];
+		final verticalOffsets = preferTTB ? [0, 1, 2] : [0, -1, -2];
+		final horizontalOffsets = preferRTL ? [0, -1, -2] : [0, 1, 2];
 		if (!image.hasPixel(point.x, point.y) || image.getPixel(point.x, point.y) == 0) return null;
 
 		// now, were going to start looking for points around the point to find the entire line.
-		var prev:Null<Int16Point2D> = null;
-		var prev2:Null<Int16Point2D> = null;
+		var previousPoint:Null<Int16Point2D> = null;
+		var earlierPoint:Null<Int16Point2D> = null;
+		/**
+			Searches the next local offsets and recursively continues from an accepted bright pixel.
+		**/
 		function expand() {
-			for (X in xArr) {
-				for (Y in yArr) {
+			for (X in horizontalOffsets) {
+				for (Y in verticalOffsets) {
 					if (X == 0 && Y == 0 || !image.hasPixel(point.x + X, point.y + Y)) continue;
 					if (image.getPixel(point.x + X, point.y + Y).red == 255) {
 						point.x = point.x + X;
 						point.y = point.y + Y;
 
 						// used to prevent infinite recursion
-						if (prev == null) {
-							prev = p(point.x, point.y);
+						if (previousPoint == null) {
+							previousPoint = p(point.x, point.y);
 						} else {
-							prev2 = p(prev.x, prev.y);
-							prev = p(point.x, point.y);
+							earlierPoint = p(previousPoint.x, previousPoint.y);
+							previousPoint = p(point.x, point.y);
 						}
 						if ((if (preferTTB) Y else X) == 0) {
-							if ((point.x == prev.x && point.y == prev.y) || (point.x == prev2.x && point.y == prev2.y)) {
+							if ((point.x == previousPoint.x && point.y == previousPoint.y) || (point.x == earlierPoint.x && point.y == earlierPoint.y)) {
 								return;
 							}
 						}
@@ -56,20 +65,19 @@ class SimpleLineDetector {
 	}
 
 	/**
-		Returns the percentage of the line that covers an actual line in the given,
-		**Black And White** image.
+		Walks the rasterized line and counts pixels with red equal to 255. Subtracts the gap penalty before dividing by the total sample count and multiplying by 100. A null line returns zero.
 	**/
 	public static function lineCoveragePercentage(image:Image, line:Line2D):Float {
 		var coveredPixels = 0, totalPixels = 0;
 		if (line == null) return 0;
-		final p1 = IntPoint2D.fromPoint2D(line.start);
-		final p2 = IntPoint2D.fromPoint2D(line.end);
-		var x1 = p1.x, y1 = p1.y, x2 = p2.x, y2 = p2.y;
-		var dx = Math.abs(x2 - x1);
-		var dy = Math.abs(y2 - y1);
-		var sx = (x1 < x2) ? 1 : -1;
-		var sy = (y1 < y2) ? 1 : -1;
-		var err = dx - dy;
+		final startPoint = IntPoint2D.fromPoint2D(line.start);
+		final endPoint = IntPoint2D.fromPoint2D(line.end);
+		var x1 = startPoint.x, y1 = startPoint.y, x2 = endPoint.x, y2 = endPoint.y;
+		var horizontalDistance = Math.abs(x2 - x1);
+		var verticalDistance = Math.abs(y2 - y1);
+		var horizontalStep = (x1 < x2) ? 1 : -1;
+		var verticalStep = (y1 < y2) ? 1 : -1;
+		var lineError = horizontalDistance - verticalDistance;
 		// were going to check for the longest gap using an array of integers
 		// each time a gap is getting longer, we'll set the array at the index of the
 		// current length of the gap to 1
@@ -88,19 +96,22 @@ class SimpleLineDetector {
 			}
 			totalPixels++;
 			if (x1 == x2 && y1 == y2) break;
-			var e2 = 2 * err;
-			if (e2 > -dy) {
-				err -= dy;
-				x1 += sx;
+			var doubledError = 2 * lineError;
+			if (doubledError > -verticalDistance) {
+				lineError -= verticalDistance;
+				x1 += horizontalStep;
 			}
-			if (e2 < dx) {
-				err += dx;
-				y1 += sy;
+			if (doubledError < horizontalDistance) {
+				lineError += horizontalDistance;
+				y1 += verticalStep;
 			}
 		}
 		return (coveredPixels /*The biggest gap */ - gapChecker.length) / totalPixels * 100;
 	}
 
+	/**
+		Removes shorter intersecting segments with similar angles, then joins similar segments at close endpoints. Distance is in pixels and degError is in degrees. The initial elimination pass can modify the supplied array.
+	**/
 	public static function correctLines(lines:Array<Line2D>, distanceThreshold:Float = 3, degError:Float = 7):Array<Line2D> {
 		var filteredLines:Array<Line2D> = [];
 
@@ -141,30 +152,30 @@ class SimpleLineDetector {
 				if (candidate == null) continue;
 				if (Math.abs(candidate.degrees - base.degrees) > degError) continue;
 				if (MathTools.distanceBetweenLines2D(base, candidate) > distanceThreshold) continue;
-				var baseR, baseL;
+				var baseRight, baseLeft;
 				if (base.start.x >= base.end.x) {
-					baseR = base.start;
-					baseL = base.end;
+					baseRight = base.start;
+					baseLeft = base.end;
 				} else {
-					baseL = base.start;
-					baseR = base.end;
+					baseLeft = base.start;
+					baseRight = base.end;
 				}
-				var candidateR, candidateL;
+				var candidateRight, candidateLeft;
 				if (candidate.start.x >= candidate.end.x) {
-					candidateR = candidate.start;
-					candidateL = candidate.end;
+					candidateRight = candidate.start;
+					candidateLeft = candidate.end;
 				} else {
-					candidateL = candidate.start;
-					candidateR = candidate.end;
+					candidateLeft = candidate.start;
+					candidateRight = candidate.end;
 				}
 
-				if (baseL.distanceTo(candidateR) <= distanceThreshold) {
-					lines[i] = new Line2D(baseR, candidateL);
+				if (baseLeft.distanceTo(candidateRight) <= distanceThreshold) {
+					lines[i] = new Line2D(baseRight, candidateLeft);
 					lines[j] = null;
 					continue;
 				}
-				if (baseR.distanceTo(candidateL) <= distanceThreshold) {
-					lines[i] = new Line2D(baseL, candidateR);
+				if (baseRight.distanceTo(candidateLeft) <= distanceThreshold) {
+					lines[i] = new Line2D(baseLeft, candidateRight);
 					lines[j] = null;
 					continue;
 				}
@@ -174,9 +185,15 @@ class SimpleLineDetector {
 		return lines;
 	}
 
+	/**
+		Constructs a compact integer point for the local trace.
+	**/
 	static extern inline function p(x:Int = 0, y:Int = 0):Int16Point2D {
 		return new Int16Point2D(x, y);
 	}
 
+	/**
+		Creates the compatibility helper instance. Detection methods are static.
+	**/
 	public function new(image:Image) {}
 }

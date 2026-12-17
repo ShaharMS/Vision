@@ -5,13 +5,22 @@ import utest.Assert;
 import vision.ds.Point2D;
 import vision.ds.Ray2D;
 
+/**
+	Line parameters, intercepts, intersection and segment clipping.
+**/
 @:visionMaturity("semantic")
 @:visionLifecycle("active")
 class Ray2DTest extends utest.Test {
+	/**
+		Creates the ray used to verify point and angle conversions.
+	**/
 	function createRay():Ray2D {
 		return new Ray2D(new Point2D(1, 1), 1);
 	}
 
+	/**
+		Compares the actual coordinates against expected positions.
+	**/
 	function assertPoint(expectedX:Float, expectedY:Float, actual:Point2D):Void {
 		ApproxAssertions.equalsFloat(expectedX, actual.x);
 		ApproxAssertions.equalsFloat(expectedY, actual.y);
